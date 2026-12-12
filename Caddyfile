@@ -20,6 +20,17 @@ support.sabil-life.com {
 		file_server
 	}
 
+	# App Store guideline 1.2: the app links here from login/sign-up and Settings.
+	handle /terms {
+		rewrite * /terms.html
+		file_server
+	}
+
+	handle /privacy {
+		rewrite * /privacy.html
+		file_server
+	}
+
 	handle {
 		respond "Not found" 404
 	}

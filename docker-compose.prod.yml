@@ -110,6 +110,8 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./templates/support.html:/srv/support.html:ro
+      - ./templates/terms.html:/srv/terms.html:ro
+      - ./templates/privacy.html:/srv/privacy.html:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
