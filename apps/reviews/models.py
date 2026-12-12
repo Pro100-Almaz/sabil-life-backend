@@ -98,6 +98,10 @@ class TutorReview(models.Model):
         )
 
 
+# Reviews with this many reports are hidden from public lists until a moderator acts.
+HIDE_AT_REPORT_COUNT = 3
+
+
 class ReviewReport(models.Model):
     review = models.ForeignKey(
         Review,
@@ -109,6 +113,7 @@ class ReviewReport(models.Model):
         on_delete=models.CASCADE,
         related_name="review_reports",
     )
+    reason = models.CharField(max_length=32, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -131,6 +136,7 @@ class TutorReviewReport(models.Model):
         on_delete=models.CASCADE,
         related_name="tutor_review_reports",
     )
+    reason = models.CharField(max_length=32, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

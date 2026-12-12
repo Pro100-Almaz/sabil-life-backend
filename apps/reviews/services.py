@@ -21,6 +21,7 @@ Engagement gate vs spec:
     are admin-curated directory entries with no transactional flow.
 """
 
+from django.db import transaction
 from django.db.models import Avg, Count
 
 from apps.catalog.models import ListingCategory
@@ -117,3 +118,36 @@ def recompute_listing_rating(listing) -> None:
     listing.rating = round(aggregate["avg"] or 0, 1)
     listing.review_count = aggregate["count"] or 0
     listing.save(update_fields=["rating", "review_count", "updated_at"])
+
+
+def visible_reviews(qs):
+    """Drop reviews with HIDE_AT_REPORT_COUNT+ reports from public lists."""
+    from apps.reviews.models import HIDE_AT_REPORT_COUNT
+
+    return qs.annotate(_reports=Count("reports")).filter(
+        _reports__lt=HIDE_AT_REPORT_COUNT
+    )
+
+
+def notify_staff_of_report(report, admin_url: str) -> None:
+    """Email staff about a new review report (after the transaction commits)."""
+    from apps.reviews.tasks import send_review_report_email
+
+    review = report.review
+    if hasattr(review, "listing"):
+        target = f"Listing: {review.listing.title}"
+    else:
+        target = f"Tutor: {review.tutor.user.full_name or review.tutor.user.email}"
+    subject = f"[Sabil Life] Review reported: {report.reason or 'no reason'}"
+    body = (
+        f"A review was reported and needs moderation within 24 hours.\n\n"
+        f"Reason: {report.reason or '-'}\n"
+        f"Reporter: {report.reporter.email}\n"
+        f"Author: {review.author.full_name or '-'} <{review.author.email}>\n"
+        f"{target}\n"
+        f"Rating: {review.rating}\n"
+        f"Text:\n{review.text or '(empty)'}\n\n"
+        f"Total reports on this review: {review.reports.count()}\n"
+        f"Moderate: {admin_url}\n"
+    )
+    transaction.on_commit(lambda: send_review_report_email.delay(subject, body))

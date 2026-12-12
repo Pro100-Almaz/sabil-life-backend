@@ -243,9 +243,12 @@ class ListingDetailSerializer(ListingCardSerializer):
 
     def get_reviews(self, obj: Listing) -> list:
         from apps.reviews.serializers import ReviewListSerializer
+        from apps.reviews.services import visible_reviews
 
         return ReviewListSerializer(
-            obj.reviews.select_related("author").order_by("-created_at")[:10],
+            visible_reviews(obj.reviews.select_related("author")).order_by("-created_at")[
+                :10
+            ],
             many=True,
         ).data
 

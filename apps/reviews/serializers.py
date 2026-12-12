@@ -11,7 +11,17 @@ from django.db import IntegrityError
 from rest_framework import serializers
 
 from apps.reviews.models import Review, TutorReview
+from apps.reviews.profanity import contains_profanity
 from apps.reviews.services import can_review, can_review_tutor
+
+
+class CleanTextMixin:
+    def validate_text(self, value: str) -> str:
+        if contains_profanity(value):
+            raise serializers.ValidationError(
+                "Your review contains language that isn't allowed."
+            )
+        return value
 
 
 class ReviewListSerializer(serializers.ModelSerializer):
@@ -35,7 +45,7 @@ class ReviewListSerializer(serializers.ModelSerializer):
         return name.strip() or "Anonymous"
 
 
-class ReviewCreateSerializer(serializers.Serializer):
+class ReviewCreateSerializer(CleanTextMixin, serializers.Serializer):
     """
     Input serializer for POST /api/v1/listings/{listing_id}/reviews/.
 
@@ -83,7 +93,7 @@ class ReviewCreateSerializer(serializers.Serializer):
             ) from exc
 
 
-class ReviewUpdateSerializer(serializers.ModelSerializer):
+class ReviewUpdateSerializer(CleanTextMixin, serializers.ModelSerializer):
     """
     Input serializer for PATCH /api/v1/reviews/{id}/.
 
@@ -120,7 +130,7 @@ class TutorReviewListSerializer(serializers.ModelSerializer):
         return name.strip() or "Anonymous"
 
 
-class TutorReviewCreateSerializer(serializers.Serializer):
+class TutorReviewCreateSerializer(CleanTextMixin, serializers.Serializer):
     """
     Input serializer for POST /api/v1/tutors/{tutor_id}/reviews/.
 
@@ -165,7 +175,7 @@ class TutorReviewCreateSerializer(serializers.Serializer):
             ) from exc
 
 
-class TutorReviewUpdateSerializer(serializers.ModelSerializer):
+class TutorReviewUpdateSerializer(CleanTextMixin, serializers.ModelSerializer):
     """
     Input serializer for PATCH /api/v1/tutor-reviews/{id}/.
 

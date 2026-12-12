@@ -11,6 +11,7 @@ Endpoints:
 import logging
 
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, status
 from rest_framework.pagination import PageNumberPagination
@@ -38,6 +39,7 @@ from apps.reviews.serializers import (
     TutorReviewListSerializer,
     TutorReviewUpdateSerializer,
 )
+from apps.reviews.services import notify_staff_of_report, visible_reviews
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +61,9 @@ class ListingReviewsView(APIView):
     @extend_schema(**LISTING_REVIEWS_LIST_SCHEMA)
     def get(self, request, listing_id, version=None):
         listing = get_object_or_404(Listing, pk=listing_id, status=ListingStatus.ACTIVE)
-        qs = listing.reviews.select_related("author").order_by("-created_at")
+        qs = visible_reviews(listing.reviews.select_related("author")).order_by(
+            "-created_at"
+        )
 
         # Manual pagination using DRF's default paginator
         paginator = self._get_paginator()
@@ -128,7 +132,9 @@ class TutorReviewsView(APIView):
     @extend_schema(**TUTOR_REVIEWS_LIST_SCHEMA)
     def get(self, request, tutor_id, version=None):
         tutor = get_object_or_404(TutorDetail, pk=tutor_id, deleted_at__isnull=True)
-        qs = tutor.tutor_reviews.select_related("author").order_by("-created_at")
+        qs = visible_reviews(tutor.tutor_reviews.select_related("author")).order_by(
+            "-created_at"
+        )
 
         paginator = PageNumberPagination()
         paginator.page_size = 20
@@ -252,15 +258,35 @@ class ReviewDetailView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class ReviewReportView(APIView):
+class _BaseReportView(APIView):
+    """
+    POST {"reason": "<key>"} — report a review. One report per (review, reporter);
+    a repeat report updates the stored reason. New reports email the staff.
+    """
+
     permission_classes = [permissions.IsAuthenticated]
+    review_model: type[Review] | type[TutorReview]
+    report_model: type[ReviewReport] | type[TutorReviewReport]
 
     def post(self, request, review_id, version=None):
-        review = get_object_or_404(Review, pk=review_id)
-        _, created = ReviewReport.objects.get_or_create(
+        review = get_object_or_404(self.review_model, pk=review_id)
+        reason = str(request.data.get("reason") or "")[:32]
+        report, created = self.report_model.objects.get_or_create(
             review=review,
             reporter=request.user,
+            defaults={"reason": reason},
         )
+        if not created and reason and report.reason != reason:
+            report.reason = reason
+            report.save(update_fields=["reason"])
+        if created:
+            admin_url = request.build_absolute_uri(
+                reverse(
+                    f"admin:reviews_{review._meta.model_name}_change",
+                    args=[review.pk],
+                )
+            )
+            notify_staff_of_report(report, admin_url)
         return Response(
             {
                 "detail": "Review reported.",
@@ -270,19 +296,11 @@ class ReviewReportView(APIView):
         )
 
 
-class TutorReviewReportView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+class ReviewReportView(_BaseReportView):
+    review_model = Review
+    report_model = ReviewReport
 
-    def post(self, request, review_id, version=None):
-        review = get_object_or_404(TutorReview, pk=review_id)
-        _, created = TutorReviewReport.objects.get_or_create(
-            review=review,
-            reporter=request.user,
-        )
-        return Response(
-            {
-                "detail": "Review reported.",
-                "report_count": review.reports.count(),
-            },
-            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
-        )
+
+class TutorReviewReportView(_BaseReportView):
+    review_model = TutorReview
+    report_model = TutorReviewReport
