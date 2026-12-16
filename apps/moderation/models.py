@@ -1,0 +1,64 @@
+"""
+Reports on provider content: listings, events and tutor profiles.
+
+Review reports live in apps.reviews (ReviewReport / TutorReviewReport).
+"""
+
+from django.conf import settings
+from django.db import models
+from django.utils.translation import gettext_lazy as _
+
+
+class ReportTargetType(models.TextChoices):
+    LISTING = "listing", _("Listing")
+    EVENT = "event", _("Event")
+    TUTOR_PROFILE = "tutor_profile", _("Tutor profile")
+
+
+class ReportReason(models.TextChoices):
+    """Keys match the mobile app's report sheet (`ReportReason` in Flutter)."""
+
+    SPAM = "spam", _("Spam")
+    OFFENSIVE = "offensive", _("Offensive")
+    HARASSMENT = "harassment", _("Harassment")
+    SEXUAL = "sexual", _("Sexual content")
+    FALSE_INFO = "falseInfo", _("False information")
+    OTHER = "other", _("Other")
+    BLOCKED_USER = "blocked_user", _("User blocked")
+
+
+class ReportStatus(models.TextChoices):
+    OPEN = "OPEN", _("Open")
+    RESOLVED = "RESOLVED", _("Resolved")
+
+
+class ContentReport(models.Model):
+    target_type = models.CharField(max_length=16, choices=ReportTargetType.choices)
+    # Not a foreign key: targets have UUID or integer ids, and the report must
+    # outlive content that moderators delete.
+    target_id = models.CharField(max_length=36)
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="content_reports",
+    )
+    reason = models.CharField(max_length=32, choices=ReportReason.choices)
+    status = models.CharField(
+        max_length=16,
+        choices=ReportStatus.choices,
+        default=ReportStatus.OPEN,
+        db_index=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["target_type", "target_id", "reporter"],
+                name="unique_content_report_per_user",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"ContentReport({self.target_type} {self.target_id}, {self.reason})"

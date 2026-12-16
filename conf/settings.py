@@ -118,6 +118,7 @@ INSTALLED_APPS = [
     "apps.subscriptions",
     "apps.suggestions",
     "apps.reviews",
+    "apps.moderation",
     "apps.favorites",
     "apps.notifications",
 ]

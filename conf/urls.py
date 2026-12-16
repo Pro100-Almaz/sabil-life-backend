@@ -32,6 +32,7 @@ urlpatterns = [
                     path("", include("apps.subscriptions.urls")),
                     path("", include("apps.suggestions.urls")),
                     path("", include("apps.reviews.urls")),
+                    path("", include("apps.moderation.urls")),
                     path("", include("apps.favorites.urls")),
                     path("", include("apps.notifications.urls")),
                 ],

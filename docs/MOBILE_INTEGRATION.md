@@ -651,6 +651,39 @@ The `/core/fire-task/` endpoint exists for backend Celery testing — do not cal
 
 ---
 
+### 4.9 Content reports (`apps/moderation`)
+
+| Method | Path               | Auth   | Effect                                      |
+| ------ | ------------------ | ------ | ------------------------------------------- |
+| POST   | `/api/v1/reports/` | bearer | Report a listing, an event or a tutor profile |
+
+Reviews are not reported here. They keep `POST /api/v1/reviews/{id}/report/` and `POST /api/v1/tutor-reviews/{id}/report/`.
+
+Request:
+```json
+{"target_type": "listing", "target_id": "uuid", "reason": "spam"}
+```
+
+| Field         | Values                                                                                          |
+| ------------- | ----------------------------------------------------------------------------------------------- |
+| `target_type` | `listing`, `event`, `tutor_profile`                                                             |
+| `target_id`   | UUID for listings and events; the integer `id` from `/tutors/` for tutor profiles (number or string) |
+| `reason`      | `spam`, `offensive`, `harassment`, `sexual`, `falseInfo`, `other`, `blocked_user`                 |
+
+All three fields are required. Any signed-in role may report.
+
+| Status | Meaning                                                                        |
+| ------ | ------------------------------------------------------------------------------ |
+| `201`  | New report: `{"detail": "Content reported."}`                                  |
+| `200`  | This user already reported the item; the reason was updated. Treat as success   |
+| `400`  | Missing or unknown value, as field errors: `{"reason": ["..."]}`               |
+| `401`  | Not signed in                                                                  |
+| `404`  | The item does not exist or is no longer public                                 |
+
+Staff are emailed about each new report.
+
+---
+
 ## 5. Billing gate — Phase 6
 
 The mobile client should treat **billing as not built yet**. The current production behavior with `BILLING_GATE_ENABLED=False`:
