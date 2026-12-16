@@ -16,7 +16,6 @@ from apps.catalog.models import (
     ListingCategory,
     ListingClient,
     ListingClientStatus,
-    ListingStatus,
     ListingTag,
     ListingTagGroup,
 )
@@ -67,10 +66,10 @@ class ListingViewSet(viewsets.ReadOnlyModelViewSet):
     list:   GET /api/v1/listings/
     detail: GET /api/v1/listings/{id}/
 
-    Only ACTIVE listings are returned.  Distance annotation (haversine) is
-    added when the caller supplies valid lat + lng query params.  Sort order
-    is controlled by the ?sort= param; the default Meta ordering applies when
-    sort is absent or unrecognised.
+    Only public listings are returned (ACTIVE, owner not banned).  Distance
+    annotation (haversine) is added when the caller supplies valid lat + lng
+    query params.  Sort order is controlled by the ?sort= param; the default
+    Meta ordering applies when sort is absent or unrecognised.
     """
 
     permission_classes = [permissions.AllowAny]
@@ -108,11 +107,7 @@ class ListingViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(serializer.data)
 
     def get_queryset(self) -> QuerySet:
-        qs = (
-            Listing.objects.filter(status=ListingStatus.ACTIVE)
-            .prefetch_related("images")
-            .prefetch_related("tags")
-        )
+        qs = Listing.objects.public().prefetch_related("images").prefetch_related("tags")
         if self.action == "retrieve":
             qs = qs.prefetch_related("contacts", "events")
         if self.request.user.is_authenticated:
@@ -189,7 +184,7 @@ def categories_view(request: Request) -> Response:
     """
     # Aggregate counts for ACTIVE listings only
     counts: dict[str, int] = dict(
-        Listing.objects.filter(status=ListingStatus.ACTIVE)
+        Listing.objects.public()
         .values_list("category")
         .annotate(cnt=Count("id"))
         .values_list("category", "cnt")
@@ -376,20 +371,21 @@ class ListingOwnerViewSet(
 
 
 class EventViewSet(viewsets.ReadOnlyModelViewSet):
-    """Public events, limited to events on ACTIVE listings.
+    """Public events, limited to events on public listings.
 
-    Events on draft/pending/rejected/expired listings are hidden, matching the
+    Events on draft/pending/rejected/expired listings, and on listings of banned
+    owners, are hidden, matching the
     public listing endpoints. The nested route 404s for unknown/non-public listings.
     """
 
     permission_classes = [permissions.AllowAny]
     serializer_class = EventSerializer
-    queryset = Event.objects.filter(listing__status=ListingStatus.ACTIVE)
+    queryset = Event.objects.filter(listing__in=Listing.objects.public())
 
     def get_queryset(self):
         qs = super().get_queryset()
         listing_id = self.kwargs.get("listing_id")
         if listing_id is not None:
-            get_object_or_404(Listing, id=listing_id, status=ListingStatus.ACTIVE)
+            get_object_or_404(Listing.objects.public(), id=listing_id)
             qs = qs.filter(listing_id=listing_id)
         return qs

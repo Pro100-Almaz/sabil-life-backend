@@ -67,6 +67,11 @@ class CustomUser(AbstractUser):
     )
     deleted_at = models.DateTimeField(_("deleted at"), null=True, blank=True)
 
+    @property
+    def is_banned(self) -> bool:
+        """Deactivated by staff, as opposed to closing their own account."""
+        return not self.is_active and self.deleted_at is None
+
     def _get_role_names(self) -> set[str]:
         if not hasattr(self, "_role_names_cache"):
             self._role_names_cache = set(self.roles.values_list("name", flat=True))

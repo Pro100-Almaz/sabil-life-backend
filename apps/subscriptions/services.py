@@ -15,13 +15,15 @@ def create_subscription(family, listing: Listing) -> MasterclassSubscription:
     Create a new CONFIRMED subscription for a MASTERCLASSES listing.
 
     Validates:
-    - listing is ACTIVE
+    - listing is ACTIVE and its owner is not banned
     - listing category is MASTERCLASSES
     - no existing CONFIRMED subscription for (family, listing)
 
     Snapshots provider = listing.owner at creation time.
     """
-    if listing.status != ListingStatus.ACTIVE:
+    if listing.status != ListingStatus.ACTIVE or (
+        listing.owner and listing.owner.is_banned
+    ):
         raise ValueError("Listing is not active.")
     if listing.category != ListingCategory.MASTERCLASSES:
         raise ValueError(

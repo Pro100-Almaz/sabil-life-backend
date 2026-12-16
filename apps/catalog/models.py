@@ -98,7 +98,24 @@ class ListingTag(models.Model):
         return f"{self.name} ({self.category})"
 
 
+class ListingQuerySet(models.QuerySet):
+    def public(self) -> "ListingQuerySet":
+        """
+        Listings anyone may see: ACTIVE and not owned by a banned user.
+
+        Listings without an owner, or whose owner closed their own account, stay
+        public. See CustomUser.is_banned.
+        """
+        return self.filter(
+            models.Q(owner__isnull=True)
+            | models.Q(owner__is_active=True)
+            | models.Q(owner__deleted_at__isnull=False),
+            status=ListingStatus.ACTIVE,
+        )
+
+
 class Listing(models.Model):
+    objects = ListingQuerySet.as_manager()
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     title = models.CharField(max_length=200)
     category = models.CharField(

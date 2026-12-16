@@ -27,9 +27,9 @@ REMOVAL_COMMENT = (
 def _public_targets(target_type: str) -> QuerySet:
     """Content anyone can see; mirrors the public views in apps.catalog."""
     if target_type == ReportTargetType.LISTING:
-        return Listing.objects.filter(status=ListingStatus.ACTIVE).select_related("owner")
+        return Listing.objects.public().select_related("owner")
     if target_type == ReportTargetType.EVENT:
-        return Event.objects.filter(listing__status=ListingStatus.ACTIVE).select_related(
+        return Event.objects.filter(listing__in=Listing.objects.public()).select_related(
             "listing__owner"
         )
     return TutorDetail.objects.filter(

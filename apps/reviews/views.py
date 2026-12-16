@@ -18,7 +18,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.catalog.models import Listing, ListingStatus
+from apps.catalog.models import Listing
 from apps.providers.models import TutorDetail
 from apps.reviews.models import Review, ReviewReport, TutorReview, TutorReviewReport
 from apps.reviews.permissions import IsFamily
@@ -60,7 +60,7 @@ class ListingReviewsView(APIView):
 
     @extend_schema(**LISTING_REVIEWS_LIST_SCHEMA)
     def get(self, request, listing_id, version=None):
-        listing = get_object_or_404(Listing, pk=listing_id, status=ListingStatus.ACTIVE)
+        listing = get_object_or_404(Listing.objects.public(), pk=listing_id)
         qs = visible_reviews(listing.reviews.select_related("author")).order_by(
             "-created_at"
         )
@@ -84,7 +84,7 @@ class ListingReviewsView(APIView):
 
     @extend_schema(**LISTING_REVIEWS_CREATE_SCHEMA)
     def post(self, request, listing_id, version=None):
-        listing = get_object_or_404(Listing, pk=listing_id, status=ListingStatus.ACTIVE)
+        listing = get_object_or_404(Listing.objects.public(), pk=listing_id)
 
         serializer = ReviewCreateSerializer(
             data=request.data,

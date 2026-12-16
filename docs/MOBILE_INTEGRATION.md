@@ -684,6 +684,8 @@ Staff are emailed about each new report.
 
 When moderators remove an item it stops being public: listings become `REJECTED` (the owner gets the usual "listing rejected" notification), events are deleted, and tutor profiles become `DELETED`. A tutor whose profile was removed gets `400` with a `status` error when trying to change its status.
 
+Banning a user also hides all their listings, events and tutor profile from every public endpoint: lists and category counts skip them, and detail, review and report URLs return `404`. Everything returns if the ban is lifted.
+
 ---
 
 ## 5. Billing gate — Phase 6

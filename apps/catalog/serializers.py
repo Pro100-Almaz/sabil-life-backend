@@ -320,6 +320,9 @@ class ListingClientSerializer(serializers.ModelSerializer):
         if listing.owner == user:
             raise serializers.ValidationError("You cannot request your own listing.")
 
+        if listing.owner and listing.owner.is_banned:
+            raise serializers.ValidationError("This listing is no longer available.")
+
         if ListingClient.objects.filter(user=user, listing=listing).exists():
             raise serializers.ValidationError("You have already requested this listing.")
 
