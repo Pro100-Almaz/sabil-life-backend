@@ -1,15 +1,19 @@
 import uuid
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.cache import cache
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
+from rest_framework.throttling import ScopedRateThrottle
 
 from apps.catalog.models import Event, Listing, ListingCategory, ListingStatus
-from apps.moderation.models import ContentReport, ReportStatus
+from apps.moderation.models import ContentReport, ReportStatus, StaffAlert
+from apps.moderation.tasks import resend_unsent_staff_alerts
 from apps.providers.models import TutorDetail, TutorStatus
 from apps.users.models import Role, UserRole
 
@@ -94,7 +98,7 @@ class TestContentReports:
             "reporter@test.com",
             "Olga Owner <owner@test.com>",
             f"/admin-panel/{admin_model}/{admin_pk}/change/",
-            f"/admin-panel/moderation/contentreport/?q={target.pk}",
+            f"target_type__exact={target_type}&target_id__exact={target.pk}",
         ):
             assert expected in message.body
 
@@ -184,3 +188,47 @@ class TestContentReports:
         self.listing.delete()
 
         assert ContentReport.objects.count() == 1
+
+    def test_switching_reasons_back_and_forth_does_not_flood_staff(self):
+        for reason in ("spam", "blocked_user") * 3:
+            self._post(reason=reason)
+
+        assert len(mail.outbox) == 2
+        assert ContentReport.objects.get().reason == "blocked_user"
+
+    @pytest.mark.parametrize("path", ["/api/v1/reports/", "/api/v1/blocks/"])
+    def test_requests_are_throttled(self, path, monkeypatch):
+        cache.clear()
+        for scope in ("report", "block"):
+            monkeypatch.setitem(ScopedRateThrottle.THROTTLE_RATES, scope, "2/hour")
+
+        statuses = [self.client.post(path, {}, "json").status_code for _ in range(3)]
+
+        assert statuses == [400, 400, 429]
+        # Reading the block list is never throttled.
+        assert self.client.get("/api/v1/blocks/").status_code == 200
+        cache.clear()
+
+    def test_alert_survives_a_broker_outage(self):
+        with patch(
+            "apps.moderation.alerts.send_staff_alert.delay", side_effect=ConnectionError
+        ):
+            assert self._post().status_code == 201
+        assert mail.outbox == []
+
+        resend_unsent_staff_alerts.run()  # too recent: may still be in the queue
+        assert mail.outbox == []
+        StaffAlert.objects.update(created_at=timezone.now() - timedelta(minutes=6))
+        resend_unsent_staff_alerts.run()
+        resend_unsent_staff_alerts.run()
+
+        assert len(mail.outbox) == 1
+        assert not StaffAlert.objects.exists()
+
+    @pytest.mark.parametrize("highlights", [5, True, None, {"a": 1}, "text"])
+    def test_malformed_highlights_do_not_prevent_reports(self, highlights):
+        if highlights is None:
+            highlights = [None, 1]
+        Listing.objects.update(highlights=highlights)
+
+        assert self._post().status_code == 201

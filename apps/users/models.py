@@ -67,10 +67,27 @@ class CustomUser(AbstractUser):
     )
     deleted_at = models.DateTimeField(_("deleted at"), null=True, blank=True)
 
+    banned_at = models.DateTimeField(
+        _("banned at"),
+        null=True,
+        blank=True,
+        help_text=_(
+            "Set when a moderator bans the user. To lift a ban, tick Active; for a "
+            "closed account, clear this date instead."
+        ),
+    )
+
     @property
     def is_banned(self) -> bool:
-        """Deactivated by staff, as opposed to closing their own account."""
-        return not self.is_active and self.deleted_at is None
+        """
+        Deactivated by staff, as opposed to closing their own account.
+
+        Closed accounts are inactive anyway, so only `banned_at` marks them as banned.
+        ListingQuerySet.public() applies the same rule.
+        """
+        return not self.is_active and (
+            self.deleted_at is None or self.banned_at is not None
+        )
 
     def _get_role_names(self) -> set[str]:
         if not hasattr(self, "_role_names_cache"):

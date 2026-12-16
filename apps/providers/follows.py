@@ -6,6 +6,7 @@ from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from apps.moderation.blocks import exclude_blocked
 from apps.providers.models import ProviderFollow
 from apps.users.enums import UserRole
 from apps.users.models import CustomUser
@@ -80,11 +81,15 @@ class ProviderFollowViewSet(
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         provider = get_object_or_404(
-            CustomUser.objects.filter(
-                is_active=True,
-                deleted_at__isnull=True,
-                roles__name__in=[UserRole.TUTOR, UserRole.MASTERCLASS],
-            ).distinct(),
+            exclude_blocked(
+                CustomUser.objects.filter(
+                    is_active=True,
+                    deleted_at__isnull=True,
+                    roles__name__in=[UserRole.TUTOR, UserRole.MASTERCLASS],
+                ).distinct(),
+                request.user,
+                "pk",
+            ),
             uuid=serializer.validated_data["provider_id"],
         )
         if provider.pk == request.user.pk:

@@ -414,6 +414,9 @@ REST_FRAMEWORK = {
         "delete_account": "5/hour",
         "personal_information_change_request": "5/hour",
         "personal_information_change_confirm": "20/hour",
+        # Every new report or block emails all staff.
+        "report": "30/hour",
+        "block": "30/hour",
     },
 }
 
@@ -470,6 +473,12 @@ CACHES = {
 # -----------------------------------------------------------------------------
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://redis:6379")
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers.DatabaseScheduler"
+CELERY_BEAT_SCHEDULE = {
+    "resend-unsent-staff-alerts": {
+        "task": "apps.moderation.tasks.resend_unsent_staff_alerts",
+        "schedule": timedelta(minutes=5),
+    },
+}
 CELERY_ACCEPT_CONTENT = ["application/json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"

@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 
 from apps.catalog.models import Event, Listing, ListingCategory, ListingStatus
 from apps.moderation.models import ContentReport, ReportStatus
-from apps.moderation.services import submit_report
+from apps.moderation.services import reports_path, submit_report
 from apps.notifications.models import Notification
 from apps.providers.models import TutorDetail, TutorStatus
 from apps.users.models import Role, UserRole
@@ -226,3 +226,46 @@ class TestContentReportAdmin:
         assert self.listing.status == ListingStatus.ACTIVE
         assert self.owner.is_active is True
         assert self._open() == 1
+
+    def test_email_link_lists_only_reports_on_that_item(self):
+        report = self._report("tutor_profile", self.tutor)
+        # A search for the tutor's short id would match this one too.
+        Listing.objects.update(description=f"Room {self.tutor.pk}")
+        self.listing.refresh_from_db()
+        self._report("listing", self.listing)
+
+        response = self.client.get(reports_path(report))
+
+        assert response.status_code == 200
+        assert list(response.context["cl"].result_list) == [report]
+
+    @pytest.mark.parametrize("delete_profile_first", [False, True])
+    def test_removed_tutor_cannot_start_over(self, delete_profile_first):
+        self._run("remove_content", self._report("tutor_profile", self.tutor))
+        client = APIClient()
+        client.force_authenticate(self.owner)
+        profile = "/api/v1/provider/tutor-detail/"
+        client.patch(profile, {"bio": "Same again"}, format="json")
+        if delete_profile_first:
+            assert client.delete(profile).status_code == 204
+
+        cancel = client.delete("/api/v1/provider/verify/TUTOR/")
+        create = client.post(profile, {"bio": "Same again"}, format="json")
+
+        assert cancel.status_code == 400
+        assert "moderators" in cancel.json()["detail"]
+        assert create.status_code == (400 if delete_profile_first else 409)
+        self.tutor.refresh_from_db()
+        assert self.tutor.is_removed
+
+    def test_tutor_who_deleted_their_own_profile_can_start_over(self):
+        client = APIClient()
+        client.force_authenticate(self.owner)
+        profile = "/api/v1/provider/tutor-detail/"
+        client.patch(profile, {"bio": "Edited"}, format="json")
+        client.delete(profile)
+
+        cancel = client.delete("/api/v1/provider/verify/TUTOR/")
+        create = client.post(profile, {"bio": "New"}, format="json")
+
+        assert (cancel.status_code, create.status_code) == (204, 201)

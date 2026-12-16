@@ -480,6 +480,8 @@ class DeleteMeView(generics.GenericAPIView):
             user.is_active = False
             user.is_verified = False
             user.deleted_at = timezone.now()
+            # Left over from a lifted ban; it must not hide a closed account's content.
+            user.banned_at = None
             user.set_unusable_password()
             user.save(
                 update_fields=[
@@ -493,6 +495,7 @@ class DeleteMeView(generics.GenericAPIView):
                     "is_active",
                     "is_verified",
                     "deleted_at",
+                    "banned_at",
                     "password",
                 ]
             )

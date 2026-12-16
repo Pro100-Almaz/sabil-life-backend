@@ -9,11 +9,13 @@ Moderation views.
 
 import logging
 
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.moderation.models import UserBlock
@@ -51,8 +53,11 @@ def _alert_staff(request, report, target) -> None:
 
 class ContentReportView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "report"
 
     @extend_schema(**CONTENT_REPORT_CREATE_SCHEMA)
+    @transaction.atomic  # the report and its alert are saved together
     def post(self, request, version=None):
         serializer = ContentReportCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -81,6 +86,11 @@ class UserBlockListCreateView(generics.ListAPIView):
     permission_classes = [permissions.IsAuthenticated]
     serializer_class = UserBlockSerializer
     filter_backends = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "block"
+
+    def get_throttles(self):
+        return super().get_throttles() if self.request.method == "POST" else []
 
     def get_queryset(self):
         return UserBlock.objects.filter(blocker=self.request.user).select_related(
@@ -92,6 +102,7 @@ class UserBlockListCreateView(generics.ListAPIView):
         return super().get(request, *args, **kwargs)
 
     @extend_schema(**BLOCK_CREATE_SCHEMA)
+    @transaction.atomic  # the block, its report and the alert are saved together
     def post(self, request, version=None):
         serializer = UserBlockCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

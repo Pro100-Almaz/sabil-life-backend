@@ -75,6 +75,7 @@ class CustomUserAdmin(ModelAdmin, DjangoUserAdmin):
                 "fields": (
                     "is_staff",
                     "is_active",
+                    "banned_at",
                     "is_superuser",
                     "groups",
                     "user_permissions",

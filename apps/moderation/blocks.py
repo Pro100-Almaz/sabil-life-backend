@@ -1,8 +1,12 @@
-"""Query helper that hides blocked users' content from the person who blocked them."""
+"""Helpers that keep blocked users away from the person who blocked them."""
 
 from django.db.models import QuerySet
 
 from apps.moderation.models import UserBlock
+
+
+def has_blocked(blocker, blocked) -> bool:
+    return UserBlock.objects.filter(blocker=blocker, blocked=blocked).exists()
 
 
 def exclude_blocked[Q: QuerySet](qs: Q, user, owner_field: str) -> Q:

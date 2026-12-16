@@ -8,6 +8,7 @@ from django.utils import timezone
 from django.utils.http import urlencode
 
 from apps.catalog.models import Event, Listing, ListingStatus
+from apps.moderation.alerts import alert_staff
 from apps.moderation.models import (
     ContentReport,
     ReportReason,
@@ -18,8 +19,7 @@ from apps.moderation.models import (
 from apps.notifications.tasks import notify_review_result
 from apps.providers.models import ProviderFollow, TutorDetail, TutorStatus
 from apps.reviews.models import Review, TutorReview
-from apps.reviews.tasks import send_review_report_email
-from apps.users.models import CustomUser, UserRole
+from apps.users.models import CustomUser
 
 logger = logging.getLogger(__name__)
 
@@ -39,12 +39,7 @@ def _public_targets(target_type: str) -> QuerySet:
         return Event.objects.filter(listing__in=Listing.objects.public()).select_related(
             "listing__owner"
         )
-    return TutorDetail.objects.filter(
-        user__roles__name=UserRole.TUTOR,
-        user__is_active=True,
-        deleted_at__isnull=True,
-        status=TutorStatus.ACTIVE,
-    ).select_related("user")
+    return TutorDetail.objects.public().select_related("user")
 
 
 def get_public_target(target_type: str, target_id: str) -> ReportTarget | None:
@@ -63,31 +58,39 @@ def submit_report(
 
     One report per (target, reporter): a repeat updates the reason. Staff are
     alerted for new reports, and when a repeat reopens a resolved one or changes the
-    reason to BLOCKED_USER. `context` is extra text stored with the content.
+    reason to BLOCKED_USER for the first time. `context` is extra text stored with the
+    content.
     """
     owner, snapshot = _describe(target)
     if context:
         snapshot = f"{snapshot}\n\n{context}"
     target_id = target.uuid if isinstance(target, CustomUser) else target.pk
+    is_block = reason == ReportReason.BLOCKED_USER
     with transaction.atomic():
         report, created = ContentReport.objects.select_for_update().get_or_create(
             target_type=target_type,
             # The canonical pk, so differently formatted UUIDs can't duplicate.
             target_id=str(target_id),
             reporter=reporter,
-            defaults={"reason": reason, "owner": owner, "content_snapshot": snapshot},
+            defaults={
+                "reason": reason,
+                "owner": owner,
+                "content_snapshot": snapshot,
+                "block_alerted": is_block,
+            },
         )
         reopened = report.status == ReportStatus.RESOLVED
-        now_blocked = reason == ReportReason.BLOCKED_USER and report.reason != reason
+        first_block = is_block and not report.block_alerted
         if not created:
             report.reason = reason
+            report.block_alerted = report.block_alerted or is_block
             if reopened:
                 report.status = ReportStatus.OPEN
                 report.created_at = timezone.now()
                 report.owner = owner
                 report.content_snapshot = snapshot
             report.save()
-    return report, created, created or reopened or now_blocked
+    return report, created, created or reopened or first_block
 
 
 def admin_path(target: ReportTarget) -> str:
@@ -102,7 +105,13 @@ def admin_path(target: ReportTarget) -> str:
 
 def reports_path(report: ContentReport) -> str:
     """Moderation queue filtered to every report on the same item."""
-    query = urlencode({"q": report.target_id})
+    # Exact filters: a search would also match other reports containing the id.
+    query = urlencode(
+        {
+            "target_type__exact": report.target_type,
+            "target_id__exact": report.target_id,
+        }
+    )
     return f"{reverse('admin:moderation_contentreport_changelist')}?{query}"
 
 
@@ -133,11 +142,14 @@ def _describe(target: ReportTarget | Review | TutorReview) -> tuple:
         }
     else:
         owner = target.owner
+        highlights = target.highlights
+        if isinstance(highlights, list):
+            highlights = ", ".join(str(h) for h in highlights)
         content = {
             "Title": target.title,
             "Subtitle": target.subtitle,
             "Description": target.description,
-            "Highlights": ", ".join(str(h) for h in target.highlights),
+            "Highlights": highlights,
         }
     return owner, "\n".join(f"{key}: {text or '-'}" for key, text in content.items())
 
@@ -164,7 +176,7 @@ def notify_staff_of_content_report(
         f"Moderate: {reports_url}\n"
         f"View item: {item_url}\n"
     )
-    transaction.on_commit(lambda: send_review_report_email.delay(subject, body))
+    alert_staff(subject, body)
 
 
 def get_target(report: ContentReport) -> ReportTarget | None:
@@ -196,7 +208,8 @@ def remove_reported_content(report: ContentReport) -> bool:
         target.delete()
     elif isinstance(target, TutorDetail):
         target.status = TutorStatus.DELETED
-        target.save(update_fields=["status", "updated_at"])
+        target.removed_by_moderators = True
+        target.save(update_fields=["status", "removed_by_moderators", "updated_at"])
     elif isinstance(target, Listing):
         removed = target.status != ListingStatus.REJECTED
         if removed:

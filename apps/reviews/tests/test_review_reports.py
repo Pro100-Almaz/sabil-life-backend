@@ -203,6 +203,15 @@ class TestReportReasonAndAlert:
             "blocked_user",
         ]
 
+    def test_switching_reasons_does_not_flood_staff(
+        self, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            for reason in ("spam", "blocked_user") * 3:
+                self.client.post(self.url, {"reason": reason}, format="json")
+
+        assert len(mail.outbox) == 2
+
     def test_line_break_in_reason_does_not_lose_the_alert(
         self, django_capture_on_commit_callbacks
     ):

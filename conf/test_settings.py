@@ -36,3 +36,5 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["password_reset_confirm"] = (  # noqa: 
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["change_password"] = (  # noqa: F405
     "1000/minute"
 )
+REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["report"] = "1000/minute"  # noqa: F405
+REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["block"] = "1000/minute"  # noqa: F405

@@ -61,6 +61,9 @@ class ContentReport(models.Model):
         default=ReportStatus.OPEN,
         db_index=True,
     )
+    # Staff are alerted about a block only once per report, however often the
+    # reason changes back and forth.
+    block_alerted = models.BooleanField(default=False, editable=False)
     # Restarted when a repeat reopens a resolved report: the 24-hour clock runs
     # from here.
     created_at = models.DateTimeField(auto_now_add=True)
@@ -76,6 +79,22 @@ class ContentReport(models.Model):
 
     def __str__(self) -> str:
         return f"ContentReport({self.target_type} {self.target_id}, {self.reason})"
+
+
+class StaffAlert(models.Model):
+    """
+    An email to staff that hasn't been sent yet; deleted once it has.
+
+    Saved together with the report it is about, so an unavailable task queue or
+    mail server can only delay an alert, never lose it.
+    """
+
+    subject = models.CharField(max_length=255)
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return self.subject
 
 
 class UserBlock(models.Model):

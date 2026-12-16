@@ -48,6 +48,17 @@ _CATEGORY_ROLE_ERROR: dict[str, str] = {
 # ---------------------------------------------------------------------------
 
 
+PROFILE_REMOVED_MESSAGE = (
+    "This profile was removed by our moderators. Please contact support."
+)
+
+
+def validate_text_list(value) -> None:
+    """JSONField accepts any JSON; these fields must be lists of strings."""
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise serializers.ValidationError("Must be a list of strings.")
+
+
 class AvatarImageSerializer(serializers.ModelSerializer):
     url = serializers.SerializerMethodField()
 
@@ -125,10 +136,8 @@ class TutorDetailSerializer(serializers.ModelSerializer):
                 "Only the server can delete a tutor profile."
             )
         # Set by moderators (apps.moderation); only they can restore the profile.
-        if self.instance and self.instance.status == TutorStatus.DELETED:
-            raise serializers.ValidationError(
-                "This profile was removed by our moderators. Please contact support."
-            )
+        if self.instance and self.instance.is_removed:
+            raise serializers.ValidationError(PROFILE_REMOVED_MESSAGE)
         return value
 
     def create(self, validated_data: dict) -> TutorDetail:
@@ -251,8 +260,8 @@ class ProviderListingSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         extra_kwargs = clean_text_kwargs(
-            "title", "subtitle", "description", "highlights", "neighborhood"
-        )
+            "title", "subtitle", "description", "neighborhood"
+        ) | {"highlights": {"validators": [validate_text_list, clean_text]}}
 
     def get_owner_id(self, obj: Listing) -> str | None:
         return str(obj.owner.uuid) if obj.owner_id is not None else None

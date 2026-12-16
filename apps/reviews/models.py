@@ -114,6 +114,8 @@ class ReviewReport(models.Model):
         related_name="review_reports",
     )
     reason = models.CharField(max_length=32, blank=True)
+    # See ContentReport.block_alerted.
+    block_alerted = models.BooleanField(default=False, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -137,6 +139,8 @@ class TutorReviewReport(models.Model):
         related_name="tutor_review_reports",
     )
     reason = models.CharField(max_length=32, blank=True)
+    # See ContentReport.block_alerted.
+    block_alerted = models.BooleanField(default=False, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -42,8 +42,7 @@ from apps.catalog.services import (
     get_driving_distance_km,
 )
 from apps.moderation.blocks import exclude_blocked
-from apps.providers.models import TutorDetail, TutorStatus, TutorSubject
-from apps.users.enums import UserRole
+from apps.providers.models import TutorDetail, TutorSubject
 from apps.users.permissions import IsFamily, IsMasterclass
 
 logger = logging.getLogger(__name__)
@@ -247,14 +246,9 @@ class TutorListViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = (
-            TutorDetail.objects.select_related("user")
+            TutorDetail.objects.public()
+            .select_related("user")
             .select_related("avatar")
-            .filter(
-                user__roles__name=UserRole.TUTOR,
-                user__is_active=True,
-                deleted_at__isnull=True,
-                status=TutorStatus.ACTIVE,
-            )
             .order_by("-rating", "-review_count")
         )
         if self.request.user.is_authenticated:

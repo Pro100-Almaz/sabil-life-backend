@@ -157,3 +157,10 @@ class TestProviderTextFilter:
         assert (register.status_code, edit.status_code) == (400, 400)
         assert register.json() == {"full_name": [PROFANITY_MESSAGE]}
         assert edit.json() == {"new_name": [PROFANITY_MESSAGE]}
+
+    @pytest.mark.parametrize("value", [5, True, "text", {"a": "b"}, ["ok", 5]])
+    def test_highlights_must_be_a_list_of_strings(self, value):
+        response = self._patch(self.listing_url, highlights=value)
+
+        assert response.status_code == 400
+        assert response.json() == {"highlights": ["Must be a list of strings."]}

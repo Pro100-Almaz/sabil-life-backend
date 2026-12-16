@@ -9,7 +9,10 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.catalog.models import Event, Listing, ListingCategory, ListingStatus
+from apps.inquiries.models import Inquiry
 from apps.moderation.models import ContentReport, ReportStatus, UserBlock
+from apps.notifications.models import Notification
+from apps.notifications.tasks import notify_inquiry_result, notify_provider_event
 from apps.providers.models import ProviderFollow, TutorDetail
 from apps.reviews.models import Review, TutorReview
 from apps.users.models import Role, UserRole
@@ -261,3 +264,60 @@ class TestUserBlocks:
         model_admin.ban_owner(request, queryset)
         self.provider.refresh_from_db()
         assert self.provider.is_active is False
+
+    def test_blocked_provider_cannot_be_followed_again(self):
+        self._block()
+
+        response = self.client.post(
+            "/api/v1/provider-subscriptions/", {"provider_id": self.provider.uuid}, "json"
+        )
+
+        assert response.status_code == 404
+        assert not ProviderFollow.objects.exists()
+
+    def test_event_notifications_skip_followers_who_blocked_the_provider(self):
+        for client in (self.family, self.other):
+            ProviderFollow.objects.create(client=client, provider=self.provider)
+        UserBlock.objects.create(blocker=self.family, blocked=self.provider)
+        event = Event.objects.create(
+            listing=self.listing,
+            title="New",
+            starts_at=timezone.now() + timedelta(days=1),
+        )
+
+        notify_provider_event.run(str(event.pk), self.provider.pk)
+
+        assert Notification.objects.get(event=event).user == self.other
+
+    @pytest.mark.parametrize("blocker", ["tutor", "family"])
+    def test_no_new_inquiries_after_a_block(self, blocker):
+        pair = [self.provider, self.family]
+        if blocker == "family":
+            pair.reverse()
+        UserBlock.objects.create(blocker=pair[0], blocked=pair[1])
+
+        response = self.client.post(
+            "/api/v1/inquiries/", {"tutor_id": self.tutor.pk, "message": "Hi"}, "json"
+        )
+
+        assert response.status_code == 400
+        assert response.json() == {"detail": "This tutor is no longer available."}
+        assert not Inquiry.objects.exists()
+
+    def test_tutor_no_longer_sees_or_hears_from_a_blocked_family(self):
+        blocked = Inquiry.objects.create(
+            family=self.family, tutor=self.tutor, message="Rude"
+        )
+        kept = Inquiry.objects.create(
+            family=_user("nice@test.com"), tutor=self.tutor, message="Hello"
+        )
+        UserBlock.objects.create(blocker=self.provider, blocked=self.family)
+        client = _client(self.provider)
+        url = "/api/v1/tutor/inquiries/"
+
+        rows = client.get(url).json()["results"]
+        notify_inquiry_result.run(str(blocked.pk))
+
+        assert [row["id"] for row in rows] == [str(kept.pk)]
+        assert client.get(f"{url}{blocked.pk}/").status_code == 404
+        assert not Notification.objects.filter(user=self.provider).exists()

@@ -96,6 +96,8 @@ def review_ownership_request(
         if status == StatusChoices.APPROVED:
             if listing.status != ListingStatus.ACTIVE:
                 raise OwnershipReviewError("The listing is no longer active.")
+            if not ownership.user.is_active:
+                raise OwnershipReviewError("The requester's account is not active.")
             if listing.owner_id == ownership.user_id:
                 raise OwnershipReviewError("The requester already owns this listing.")
 

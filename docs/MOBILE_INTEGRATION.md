@@ -679,8 +679,9 @@ All three fields are required. Any signed-in role may report.
 | `400`  | Missing or unknown value, as field errors: `{"reason": ["..."]}`               |
 | `401`  | Not signed in                                                                  |
 | `404`  | The item does not exist or is no longer public                                 |
+| `429`  | More than 30 reports (content and reviews together) in an hour                  |
 
-Staff are emailed about each new report, and again if the same user later changes the reason to `blocked_user`.
+Staff are emailed about each new report, and again the first time the same user changes the reason to `blocked_user`.
 
 #### Blocking users
 
@@ -697,13 +698,15 @@ Staff are emailed about each new report, and again if the same user later change
 - `user_id` is `owner_id` on listing detail, `user_id` on tutors, or `author_id` on reviews. Listings with `owner_id: null` cannot be blocked, only reported.
 - `target_type` and `target_id` are optional but please send them: they show moderators what the user was looking at. Types are `listing`, `event`, `tutor_profile`, `review` and `tutor_review`.
 - `GET` rows and the `POST` response look like `{"user_id": "uuid", "name": "Aisha", "created_at": "..."}`.
-- Errors: `400` when blocking yourself, `404` for an unknown user.
+- Errors: `400` when blocking yourself, `404` for an unknown user, `429` after 30 blocks in an hour.
 
-A block hides that user's listings, events, tutor profile and reviews from the caller: lists and category counts skip them, and detail URLs return `404`. It also unfollows them, and unblocking does not restore the follow. The server alerts moderators, so **do not** also send a `blocked_user` report.
+A block hides that user's listings, events, tutor profile and reviews from the caller: lists and category counts skip them, and detail URLs return `404`. It also unfollows them, and unblocking does not restore the follow. Following someone you blocked returns `404`. New inquiries are refused while either side has blocked the other: `400` with `{"detail": "This tutor is no longer available."}`. A tutor no longer sees inquiries from a family they blocked. The server alerts moderators, so **do not** also send a `blocked_user` report.
 
 Filtering depends on the bearer token. A request sent without one still returns blocked users' content, so send the token on catalog, event and review requests whenever the user is signed in. After blocking or unblocking, reload any cached lists.
 
 #### Offensive-language filter
+
+`highlights` must be a list of strings; anything else returns `400` under `highlights`.
 
 Text that other people can see is checked when it is saved. A rejected field returns `400` under its own name; show the message next to that field:
 ```json
@@ -719,7 +722,7 @@ Text that other people can see is checked when it is saved. A rejected field ret
 | Account           | `full_name` (register), `new_name` (edit profile)                                           |
 | Reviews           | `text`                                                                                      |
 
-When moderators remove an item it stops being public: listings become `REJECTED` (the owner gets the usual "listing rejected" notification), events are deleted, and tutor profiles become `DELETED`. A tutor whose profile was removed gets `400` with a `status` error when trying to change its status.
+When moderators remove an item it stops being public: listings become `REJECTED` (the owner gets the usual "listing rejected" notification), events are deleted, and tutor profiles become `DELETED`. A tutor whose profile was removed gets `400` with a `status` error when trying to change its status, and `400` with `{"detail": "..."}` when trying to cancel the tutor verification or create a new profile.
 
 Banning a user also hides all their listings, events and tutor profile from every public endpoint: lists and category counts skip them, and detail, review and report URLs return `404`. Everything returns if the ban is lifted.
 

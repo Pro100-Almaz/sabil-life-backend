@@ -4,6 +4,8 @@ from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
+from apps.users.enums import UserRole
+
 
 class ProviderChoices(models.TextChoices):
     MASTERCLASS = "MASTERCLASS", _("Masterclass")
@@ -60,6 +62,15 @@ class AIScreeningStatus(models.TextChoices):
 
 
 class TutorDetailQuerySet(models.QuerySet):
+    def public(self) -> "TutorDetailQuerySet":
+        """Tutor profiles anyone may see, like Listing.objects.public()."""
+        return self.filter(
+            user__roles__name=UserRole.TUTOR,
+            user__is_active=True,
+            deleted_at__isnull=True,
+            status=TutorStatus.ACTIVE,
+        )
+
     def with_subject(self, value: str) -> "TutorDetailQuerySet":
         return self.extra(
             where=[
@@ -146,6 +157,18 @@ class TutorDetail(models.Model):
         choices=TutorStatus.choices,
         default=TutorStatus.ACTIVE,
     )
+    # Tells a moderator's removal apart from the tutor's own deletion, which also
+    # sets DELETED. Read it through `is_removed`.
+    removed_by_moderators = models.BooleanField(
+        _("removed by moderators"), default=False, editable=False
+    )
+
+    @property
+    def is_removed(self) -> bool:
+        """Taken down by staff; the tutor must not be able to bring it back."""
+        return self.status == TutorStatus.DELETED and (
+            self.deleted_at is None or self.removed_by_moderators
+        )
 
     class Meta:
         verbose_name = _("tutor detail")

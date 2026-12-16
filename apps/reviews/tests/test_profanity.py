@@ -46,6 +46,31 @@ def test_clean_text_passes(text):
     assert not contains_profanity(text)
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Shital Patel",
+        "Shitij",
+        "Suki Waterhouse",
+        "Leonard Slutsky",
+        "Uday Kotak",
+        "Мудассир",
+        "Ебру",
+        "Ебенезер",
+    ],
+)
+def test_real_names_pass_as_names(name):
+    assert not contains_profanity(name, is_name=True)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Shit", "Shithead", "Slut", "Fuck You", "Мудак", "Мудила", "Ебаный", "Хуйло"],
+)
+def test_offensive_names_are_still_detected(name):
+    assert contains_profanity(name, is_name=True)
+
+
 def _user(email, role=UserRole.FAMILY):
     return User.objects.create_user(email=email, password="pass1234!", role=role)
 

@@ -109,7 +109,7 @@ class ListingQuerySet(models.QuerySet):
         return self.filter(
             models.Q(owner__isnull=True)
             | models.Q(owner__is_active=True)
-            | models.Q(owner__deleted_at__isnull=False),
+            | models.Q(owner__deleted_at__isnull=False, owner__banned_at__isnull=True),
             status=ListingStatus.ACTIVE,
         )
 
