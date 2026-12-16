@@ -1,5 +1,5 @@
 """
-Offensive-language check for review text (App Store Guideline 1.2).
+Offensive-language check for user-written text (App Store Guideline 1.2).
 
 Matches whole words (EN exact set), word stems (EN prefixes), and Russian mat
 roots with their common verb prefixes (за-, вы-, по-, на-, о- ...), so
@@ -65,6 +65,9 @@ _EN_EXACT = frozenset(
     }
 )
 
+# Listed above, but also real given names or surnames.
+_NAMES = frozenset({"dick", "cock", "hui", "huy", "sik"})
+
 _STEMS = re.compile(
     r"^(?:"
     # English
@@ -82,8 +85,10 @@ _STEMS = re.compile(
 _WORD = re.compile(r"\w+")
 
 
-def contains_profanity(text: str) -> bool:
+def contains_profanity(text: str, *, is_name: bool = False) -> bool:
     for word in _WORD.findall(text.lower().replace("ё", "е")):
+        if is_name and word in _NAMES:
+            continue
         if word in _EN_EXACT or _STEMS.match(word):
             return True
     return False

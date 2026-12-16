@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.catalog.models import Listing
+from apps.moderation.models import ReportReason
 from apps.providers.models import TutorDetail
 from apps.reviews.models import Review, ReviewReport, TutorReview, TutorReviewReport
 from apps.reviews.permissions import IsFamily
@@ -261,7 +262,8 @@ class ReviewDetailView(APIView):
 class _BaseReportView(APIView):
     """
     POST {"reason": "<key>"} — report a review. One report per (review, reporter);
-    a repeat report updates the stored reason. New reports email the staff.
+    a repeat report updates the stored reason. Staff are emailed about new reports
+    and when a repeat changes the reason to "blocked_user".
     """
 
     permission_classes = [permissions.IsAuthenticated]
@@ -270,16 +272,19 @@ class _BaseReportView(APIView):
 
     def post(self, request, review_id, version=None):
         review = get_object_or_404(self.review_model, pk=review_id)
-        reason = str(request.data.get("reason") or "")[:32]
+        # Collapse whitespace: a line break would make the email subject invalid.
+        reason = " ".join(str(request.data.get("reason") or "").split())[:32]
         report, created = self.report_model.objects.get_or_create(
             review=review,
             reporter=request.user,
             defaults={"reason": reason},
         )
+        needs_alert = created
         if not created and reason and report.reason != reason:
             report.reason = reason
             report.save(update_fields=["reason"])
-        if created:
+            needs_alert = reason == ReportReason.BLOCKED_USER
+        if needs_alert:
             admin_url = request.build_absolute_uri(
                 reverse(
                     f"admin:reviews_{review._meta.model_name}_change",

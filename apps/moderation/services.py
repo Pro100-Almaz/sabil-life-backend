@@ -8,7 +8,12 @@ from django.utils import timezone
 from django.utils.http import urlencode
 
 from apps.catalog.models import Event, Listing, ListingStatus
-from apps.moderation.models import ContentReport, ReportStatus, ReportTargetType
+from apps.moderation.models import (
+    ContentReport,
+    ReportReason,
+    ReportStatus,
+    ReportTargetType,
+)
 from apps.notifications.tasks import notify_review_result
 from apps.providers.models import TutorDetail, TutorStatus
 from apps.reviews.tasks import send_review_report_email
@@ -55,7 +60,8 @@ def submit_report(
     Store a report and return (report, created, needs_alert).
 
     One report per (target, reporter): a repeat updates the reason. Staff are
-    alerted for new reports and when a repeat reopens a resolved one.
+    alerted for new reports, and when a repeat reopens a resolved one or changes the
+    reason to BLOCKED_USER.
     """
     owner, snapshot = _describe(target)
     with transaction.atomic():
@@ -67,6 +73,7 @@ def submit_report(
             defaults={"reason": reason, "owner": owner, "content_snapshot": snapshot},
         )
         reopened = report.status == ReportStatus.RESOLVED
+        now_blocked = reason == ReportReason.BLOCKED_USER and report.reason != reason
         if not created:
             report.reason = reason
             if reopened:
@@ -75,7 +82,7 @@ def submit_report(
                 report.owner = owner
                 report.content_snapshot = snapshot
             report.save()
-    return report, created, created or reopened
+    return report, created, created or reopened or now_blocked
 
 
 def admin_path(target: ReportTarget) -> str:

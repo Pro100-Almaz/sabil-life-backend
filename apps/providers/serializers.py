@@ -14,6 +14,7 @@ from apps.catalog.models import (
     MasterclassEventType,
 )
 from apps.catalog.serializers import ListingContactSerializer, ListingImageSerializer
+from apps.moderation.validators import clean_name, clean_text, clean_text_kwargs
 from apps.providers.models import (
     AvatarImage,
     ListingOwnershipRequest,
@@ -62,7 +63,9 @@ class TutorDetailSerializer(serializers.ModelSerializer):
     user_id = serializers.UUIDField(source="user.uuid", read_only=True)
     full_name = serializers.CharField(source="user.full_name", read_only=True)
     email = serializers.EmailField(source="user.email", read_only=True)
-    display_name = serializers.CharField(required=False, allow_blank=True)
+    display_name = serializers.CharField(
+        required=False, allow_blank=True, validators=[clean_name]
+    )
     role = serializers.SerializerMethodField(read_only=True)
     avatar_url = serializers.SerializerMethodField(read_only=True)
     avatar = AvatarImageSerializer(many=False, read_only=True)
@@ -104,6 +107,9 @@ class TutorDetailSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+        extra_kwargs = clean_text_kwargs(
+            "bio", "credentials", "subjects", "availability", "city"
+        )
 
     def get_role(self, obj: TutorDetail) -> str:
         return UserRole.TUTOR
@@ -244,6 +250,9 @@ class ProviderListingSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+        extra_kwargs = clean_text_kwargs(
+            "title", "subtitle", "description", "highlights", "neighborhood"
+        )
 
     def get_owner_id(self, obj: Listing) -> str | None:
         return str(obj.owner.uuid) if obj.owner_id is not None else None
@@ -578,7 +587,9 @@ class ListingOwnershipRequestSerializer(serializers.ModelSerializer):
 
 class ListingOwnershipRequestCreateSerializer(serializers.Serializer):
     listing_id = serializers.UUIDField()
-    message = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+    message = serializers.CharField(
+        required=False, allow_blank=True, max_length=2000, validators=[clean_text]
+    )
 
     def validate_listing_id(self, value):
         user = self.context["request"].user

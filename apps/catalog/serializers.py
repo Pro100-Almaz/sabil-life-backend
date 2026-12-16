@@ -19,6 +19,7 @@ from apps.catalog.models import (
     ListingTag,
     ListingTagGroup,
 )
+from apps.moderation.validators import clean_text_kwargs
 from apps.providers.models import TutorDetail, TutorSubject
 
 
@@ -38,6 +39,7 @@ class ListingContactSerializer(serializers.ModelSerializer):
         model = ListingContact
         fields = ["id", "contact_type", "value", "label", "position"]
         read_only_fields = ["id"]
+        extra_kwargs = clean_text_kwargs("label")
 
     def validate(self, attrs):
         contact_type = attrs.get("contact_type")
@@ -173,6 +175,7 @@ class EventSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "listing", "published_at", "updated_at"]
+        extra_kwargs = clean_text_kwargs("title", "description", "location")
 
     def validate(self, attrs):
         starts_at = attrs.get("starts_at", getattr(self.instance, "starts_at", None))

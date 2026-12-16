@@ -680,7 +680,23 @@ All three fields are required. Any signed-in role may report.
 | `401`  | Not signed in                                                                  |
 | `404`  | The item does not exist or is no longer public                                 |
 
-Staff are emailed about each new report.
+Staff are emailed about each new report, and again if the same user later changes the reason to `blocked_user`.
+
+#### Offensive-language filter
+
+Text that other people can see is checked when it is saved. A rejected field returns `400` under its own name; show the message next to that field:
+```json
+{"description": ["This text contains language that isn't allowed."]}
+```
+
+| Where             | Fields checked                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------- |
+| Listings          | `title`, `subtitle`, `description`, `highlights`, `neighborhood`, and each contact's `label` (nested under `contacts`) |
+| Events            | `title`, `description`, `location`                                                          |
+| Tutor profile     | `display_name`, `bio`, `credentials`, `subjects`, `availability`, `city`                    |
+| Ownership request | `message`                                                                                   |
+| Account           | `full_name` (register), `new_name` (edit profile)                                           |
+| Reviews           | `text`                                                                                      |
 
 When moderators remove an item it stops being public: listings become `REJECTED` (the owner gets the usual "listing rejected" notification), events are deleted, and tutor profiles become `DELETED`. A tutor whose profile was removed gets `400` with a `status` error when trying to change its status.
 

@@ -107,6 +107,14 @@ class TestContentReports:
         assert ContentReport.objects.get().reason == "other"
         assert len(mail.outbox) == 1
 
+    def test_blocking_after_reporting_alerts_again_once(self):
+        self._post(reason="spam")
+        self._post(reason="blocked_user")
+        self._post(reason="blocked_user")
+
+        assert len(mail.outbox) == 2
+        assert "blocked_user" in mail.outbox[1].subject
+
     def test_repeat_reopens_resolved_report_and_alerts_again(self):
         self._post()
         old = timezone.now() - timedelta(days=3)
