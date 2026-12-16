@@ -42,6 +42,16 @@ class ContentReport(models.Model):
         on_delete=models.CASCADE,
         related_name="content_reports",
     )
+    # Owner and text as they were when reported, so moderators can still judge the
+    # report and ban the owner after the content is edited, removed or transferred.
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="content_reports_received",
+    )
+    content_snapshot = models.TextField(blank=True)
     reason = models.CharField(max_length=32, choices=ReportReason.choices)
     status = models.CharField(
         max_length=16,
@@ -49,6 +59,8 @@ class ContentReport(models.Model):
         default=ReportStatus.OPEN,
         db_index=True,
     )
+    # Restarted when a repeat reopens a resolved report: the 24-hour clock runs
+    # from here.
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

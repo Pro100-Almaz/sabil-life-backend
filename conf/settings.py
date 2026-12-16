@@ -224,6 +224,29 @@ UNFOLD = {
                 ],
             },
             {
+                "title": _("Moderation"),
+                "separator": True,
+                "items": [
+                    {
+                        "title": _("Content reports"),
+                        "icon": "flag",
+                        "link": reverse_lazy("admin:moderation_contentreport_changelist"),
+                    },
+                    {
+                        "title": _("Review reports"),
+                        "icon": "flag",
+                        "link": reverse_lazy("admin:reviews_reviewreport_changelist"),
+                    },
+                    {
+                        "title": _("Tutor review reports"),
+                        "icon": "flag",
+                        "link": reverse_lazy(
+                            "admin:reviews_tutorreviewreport_changelist"
+                        ),
+                    },
+                ],
+            },
+            {
                 "title": _("Providers"),
                 "separator": True,
                 "items": [

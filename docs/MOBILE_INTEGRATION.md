@@ -682,6 +682,8 @@ All three fields are required. Any signed-in role may report.
 
 Staff are emailed about each new report.
 
+When moderators remove an item it stops being public: listings become `REJECTED` (the owner gets the usual "listing rejected" notification), events are deleted, and tutor profiles become `DELETED`. A tutor whose profile was removed gets `400` with a `status` error when trying to change its status.
+
 ---
 
 ## 5. Billing gate — Phase 6

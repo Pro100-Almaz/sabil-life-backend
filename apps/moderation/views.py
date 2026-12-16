@@ -18,6 +18,7 @@ from apps.moderation.services import (
     admin_path,
     get_public_target,
     notify_staff_of_content_report,
+    reports_path,
     submit_report,
 )
 
@@ -44,8 +45,11 @@ class ContentReportView(APIView):
             reason=data["reason"],
         )
         if needs_alert:
-            admin_url = request.build_absolute_uri(admin_path(target))
-            notify_staff_of_content_report(report, target, admin_url)
+            notify_staff_of_content_report(
+                report,
+                reports_url=request.build_absolute_uri(reports_path(report)),
+                item_url=request.build_absolute_uri(admin_path(target)),
+            )
             logger.info("User %s filed content report %s.", request.user.pk, report.pk)
         return Response(
             {"detail": "Content reported."},

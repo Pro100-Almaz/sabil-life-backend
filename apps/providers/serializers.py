@@ -118,6 +118,11 @@ class TutorDetailSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "Only the server can delete a tutor profile."
             )
+        # Set by moderators (apps.moderation); only they can restore the profile.
+        if self.instance and self.instance.status == TutorStatus.DELETED:
+            raise serializers.ValidationError(
+                "This profile was removed by our moderators. Please contact support."
+            )
         return value
 
     def create(self, validated_data: dict) -> TutorDetail:

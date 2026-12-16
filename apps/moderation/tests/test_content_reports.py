@@ -82,6 +82,8 @@ class TestContentReports:
         assert (report.target_type, report.target_id) == (target_type, str(target.pk))
         assert (report.reporter, report.reason) == (self.reporter, "offensive")
         assert report.status == ReportStatus.OPEN
+        assert report.owner == self.owner
+        assert text in report.content_snapshot
 
         (message,) = mail.outbox
         assert message.to == ["mod@test.com"]
@@ -92,6 +94,7 @@ class TestContentReports:
             "reporter@test.com",
             "Olga Owner <owner@test.com>",
             f"/admin-panel/{admin_model}/{admin_pk}/change/",
+            f"/admin-panel/moderation/contentreport/?q={target.pk}",
         ):
             assert expected in message.body
 
@@ -106,10 +109,15 @@ class TestContentReports:
 
     def test_repeat_reopens_resolved_report_and_alerts_again(self):
         self._post()
-        ContentReport.objects.update(status=ReportStatus.RESOLVED)
+        old = timezone.now() - timedelta(days=3)
+        ContentReport.objects.update(status=ReportStatus.RESOLVED, created_at=old)
+        Listing.objects.update(description="Edited text")
 
         assert self._post().status_code == 200
-        assert ContentReport.objects.get().status == ReportStatus.OPEN
+        report = ContentReport.objects.get()
+        assert report.status == ReportStatus.OPEN
+        assert report.created_at > old + timedelta(days=2)
+        assert "Edited text" in report.content_snapshot
         assert len(mail.outbox) == 2
 
     def test_each_user_gets_their_own_report(self):

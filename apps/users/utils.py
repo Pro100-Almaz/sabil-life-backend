@@ -1,3 +1,6 @@
+from knox.models import AuthToken
+
+
 def get_errors(e: Exception) -> list:
     """
     Extracts error messages from a ValidationError or similar exception.
@@ -15,3 +18,11 @@ def get_errors(e: Exception) -> list:
             errors.append(str(err))
 
     return errors
+
+
+def ban_user(user) -> None:
+    """Block sign-in and end every active session."""
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+    # Knox already rejects inactive users; deleting tokens is belt and braces.
+    AuthToken.objects.filter(user=user).delete()

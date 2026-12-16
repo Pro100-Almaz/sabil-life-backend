@@ -13,11 +13,11 @@ per instance when using the default manager), so rating recompute fires.
 from django.contrib import admin, messages
 from django.db import transaction
 from django.db.models import Count
-from knox.models import AuthToken
 from unfold.admin import ModelAdmin
 from unfold.decorators import display
 
 from apps.reviews.models import Review, ReviewReport, TutorReview, TutorReviewReport
+from apps.users.utils import ban_user
 
 
 class ReportPriorityAdmin(ModelAdmin):
@@ -109,10 +109,7 @@ class ReportAdmin(ModelAdmin):
         authors = {report.review.author for report in queryset.select_related("review")}
         with transaction.atomic():
             for author in authors:
-                author.is_active = False
-                author.save(update_fields=["is_active"])
-            # Knox already rejects inactive users; deleting tokens is belt and braces.
-            AuthToken.objects.filter(user__in=authors).delete()
+                ban_user(author)
         self.message_user(request, f"Banned {len(authors)} author(s).", messages.SUCCESS)
 
 
