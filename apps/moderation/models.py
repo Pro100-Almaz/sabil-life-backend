@@ -1,5 +1,5 @@
 """
-Reports on provider content: listings, events and tutor profiles.
+Reports on provider content (listings, events, tutor profiles) and user blocks.
 
 Review reports live in apps.reviews (ReviewReport / TutorReviewReport).
 """
@@ -13,6 +13,8 @@ class ReportTargetType(models.TextChoices):
     LISTING = "listing", _("Listing")
     EVENT = "event", _("Event")
     TUTOR_PROFILE = "tutor_profile", _("Tutor profile")
+    # Filed by the server when someone is blocked; not accepted by POST /reports/.
+    USER = "user", _("User")
 
 
 class ReportReason(models.TextChoices):
@@ -74,3 +76,34 @@ class ContentReport(models.Model):
 
     def __str__(self) -> str:
         return f"ContentReport({self.target_type} {self.target_id}, {self.reason})"
+
+
+class UserBlock(models.Model):
+    """`blocker` no longer sees anything published by `blocked`."""
+
+    blocker = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="blocks",
+    )
+    blocked = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="blocked_by",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["blocker", "blocked"], name="unique_user_block"
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(blocker=models.F("blocked")),
+                name="user_block_no_self",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"UserBlock({self.blocker_id} -> {self.blocked_id})"

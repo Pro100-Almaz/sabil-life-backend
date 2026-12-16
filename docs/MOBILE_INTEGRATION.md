@@ -682,6 +682,27 @@ All three fields are required. Any signed-in role may report.
 
 Staff are emailed about each new report, and again if the same user later changes the reason to `blocked_user`.
 
+#### Blocking users
+
+| Method | Path                        | Auth   | Effect                                           |
+| ------ | --------------------------- | ------ | ------------------------------------------------ |
+| GET    | `/api/v1/blocks/`           | bearer | Blocked users, paginated, most recent first      |
+| POST   | `/api/v1/blocks/`           | bearer | Block a user: `201`, or `200` if already blocked |
+| DELETE | `/api/v1/blocks/{user_id}/` | bearer | Unblock: always `204`                            |
+
+```json
+{"user_id": "uuid", "target_type": "listing", "target_id": "uuid"}
+```
+
+- `user_id` is `owner_id` on listing detail, `user_id` on tutors, or `author_id` on reviews. Listings with `owner_id: null` cannot be blocked, only reported.
+- `target_type` and `target_id` are optional but please send them: they show moderators what the user was looking at. Types are `listing`, `event`, `tutor_profile`, `review` and `tutor_review`.
+- `GET` rows and the `POST` response look like `{"user_id": "uuid", "name": "Aisha", "created_at": "..."}`.
+- Errors: `400` when blocking yourself, `404` for an unknown user.
+
+A block hides that user's listings, events, tutor profile and reviews from the caller: lists and category counts skip them, and detail URLs return `404`. It also unfollows them, and unblocking does not restore the follow. The server alerts moderators, so **do not** also send a `blocked_user` report.
+
+Filtering depends on the bearer token. A request sent without one still returns blocked users' content, so send the token on catalog, event and review requests whenever the user is signed in. After blocking or unblocking, reload any cached lists.
+
 #### Offensive-language filter
 
 Text that other people can see is checked when it is saved. A rejected field returns `400` under its own name; show the message next to that field:

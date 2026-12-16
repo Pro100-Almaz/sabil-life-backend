@@ -19,6 +19,7 @@ from apps.catalog.models import (
     ListingTag,
     ListingTagGroup,
 )
+from apps.moderation.blocks import exclude_blocked
 from apps.moderation.validators import clean_text_kwargs
 from apps.providers.models import TutorDetail, TutorSubject
 
@@ -248,12 +249,13 @@ class ListingDetailSerializer(ListingCardSerializer):
         from apps.reviews.serializers import ReviewListSerializer
         from apps.reviews.services import visible_reviews
 
-        return ReviewListSerializer(
-            visible_reviews(obj.reviews.select_related("author")).order_by("-created_at")[
-                :10
-            ],
-            many=True,
-        ).data
+        request = self.context.get("request")
+        reviews = exclude_blocked(
+            visible_reviews(obj.reviews.select_related("author")),
+            request.user if request else None,
+            "author",
+        )
+        return ReviewListSerializer(reviews.order_by("-created_at")[:10], many=True).data
 
 
 class CategoryCountSerializer(serializers.Serializer):
@@ -270,6 +272,7 @@ class TutorSubjectSerializer(serializers.ModelSerializer):
 
 
 class TutorCardSerializer(serializers.ModelSerializer):
+    user_id = serializers.UUIDField(source="user.uuid", read_only=True)
     full_name = serializers.CharField(source="user.full_name", read_only=True)
     avatar_url = serializers.SerializerMethodField()
 
@@ -277,6 +280,7 @@ class TutorCardSerializer(serializers.ModelSerializer):
         model = TutorDetail
         fields = [
             "id",
+            "user_id",
             "full_name",
             "avatar_url",
             "affiliation_listing_id",

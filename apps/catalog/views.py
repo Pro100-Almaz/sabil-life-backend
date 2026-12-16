@@ -41,6 +41,7 @@ from apps.catalog.services import (
     draft_expired_one_time_masterclasses,
     get_driving_distance_km,
 )
+from apps.moderation.blocks import exclude_blocked
 from apps.providers.models import TutorDetail, TutorStatus, TutorSubject
 from apps.users.enums import UserRole
 from apps.users.permissions import IsFamily, IsMasterclass
@@ -107,7 +108,11 @@ class ListingViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(serializer.data)
 
     def get_queryset(self) -> QuerySet:
-        qs = Listing.objects.public().prefetch_related("images").prefetch_related("tags")
+        qs = (
+            exclude_blocked(Listing.objects.public(), self.request.user, "owner")
+            .prefetch_related("images")
+            .prefetch_related("tags")
+        )
         if self.action == "retrieve":
             qs = qs.prefetch_related("contacts", "events")
         if self.request.user.is_authenticated:
@@ -184,7 +189,7 @@ def categories_view(request: Request) -> Response:
     """
     # Aggregate counts for ACTIVE listings only
     counts: dict[str, int] = dict(
-        Listing.objects.public()
+        exclude_blocked(Listing.objects.public(), request.user, "owner")
         .values_list("category")
         .annotate(cnt=Count("id"))
         .values_list("category", "cnt")
@@ -255,7 +260,7 @@ class TutorListViewSet(viewsets.ReadOnlyModelViewSet):
         if self.request.user.is_authenticated:
             qs = qs.exclude(user=self.request.user)
 
-        return qs
+        return exclude_blocked(qs, self.request.user, "user")
 
 
 @api_view(["GET"])
@@ -380,12 +385,13 @@ class EventViewSet(viewsets.ReadOnlyModelViewSet):
 
     permission_classes = [permissions.AllowAny]
     serializer_class = EventSerializer
-    queryset = Event.objects.filter(listing__in=Listing.objects.public())
+    queryset = Event.objects.all()  # narrowed to public listings below
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        listings = exclude_blocked(Listing.objects.public(), self.request.user, "owner")
+        qs = super().get_queryset().filter(listing__in=listings)
         listing_id = self.kwargs.get("listing_id")
         if listing_id is not None:
-            get_object_or_404(Listing.objects.public(), id=listing_id)
+            get_object_or_404(listings, id=listing_id)
             qs = qs.filter(listing_id=listing_id)
         return qs

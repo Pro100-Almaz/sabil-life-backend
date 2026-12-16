@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.catalog.models import Listing
+from apps.moderation.blocks import exclude_blocked
 from apps.moderation.models import ReportReason
 from apps.providers.models import TutorDetail
 from apps.reviews.models import Review, ReviewReport, TutorReview, TutorReviewReport
@@ -61,10 +62,15 @@ class ListingReviewsView(APIView):
 
     @extend_schema(**LISTING_REVIEWS_LIST_SCHEMA)
     def get(self, request, listing_id, version=None):
-        listing = get_object_or_404(Listing.objects.public(), pk=listing_id)
-        qs = visible_reviews(listing.reviews.select_related("author")).order_by(
-            "-created_at"
+        listing = get_object_or_404(
+            exclude_blocked(Listing.objects.public(), request.user, "owner"),
+            pk=listing_id,
         )
+        qs = exclude_blocked(
+            visible_reviews(listing.reviews.select_related("author")),
+            request.user,
+            "author",
+        ).order_by("-created_at")
 
         # Manual pagination using DRF's default paginator
         paginator = self._get_paginator()
@@ -85,7 +91,10 @@ class ListingReviewsView(APIView):
 
     @extend_schema(**LISTING_REVIEWS_CREATE_SCHEMA)
     def post(self, request, listing_id, version=None):
-        listing = get_object_or_404(Listing.objects.public(), pk=listing_id)
+        listing = get_object_or_404(
+            exclude_blocked(Listing.objects.public(), request.user, "owner"),
+            pk=listing_id,
+        )
 
         serializer = ReviewCreateSerializer(
             data=request.data,
@@ -132,10 +141,16 @@ class TutorReviewsView(APIView):
 
     @extend_schema(**TUTOR_REVIEWS_LIST_SCHEMA)
     def get(self, request, tutor_id, version=None):
-        tutor = get_object_or_404(TutorDetail, pk=tutor_id, deleted_at__isnull=True)
-        qs = visible_reviews(tutor.tutor_reviews.select_related("author")).order_by(
-            "-created_at"
+        tutor = get_object_or_404(
+            exclude_blocked(TutorDetail.objects.all(), request.user, "user"),
+            pk=tutor_id,
+            deleted_at__isnull=True,
         )
+        qs = exclude_blocked(
+            visible_reviews(tutor.tutor_reviews.select_related("author")),
+            request.user,
+            "author",
+        ).order_by("-created_at")
 
         paginator = PageNumberPagination()
         paginator.page_size = 20
@@ -149,7 +164,11 @@ class TutorReviewsView(APIView):
 
     @extend_schema(**TUTOR_REVIEWS_CREATE_SCHEMA)
     def post(self, request, tutor_id, version=None):
-        tutor = get_object_or_404(TutorDetail, pk=tutor_id, deleted_at__isnull=True)
+        tutor = get_object_or_404(
+            exclude_blocked(TutorDetail.objects.all(), request.user, "user"),
+            pk=tutor_id,
+            deleted_at__isnull=True,
+        )
 
         serializer = TutorReviewCreateSerializer(
             data=request.data,

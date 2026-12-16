@@ -10,7 +10,7 @@ from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 from unfold.decorators import display
 
-from apps.moderation.models import ContentReport, ReportStatus
+from apps.moderation.models import ContentReport, ReportStatus, ReportTargetType
 from apps.moderation.services import admin_path, get_target, remove_reported_content
 from apps.users.utils import ban_user
 
@@ -97,7 +97,16 @@ class ContentReportAdmin(ModelAdmin):
     )
     def remove_content(self, request, queryset):
         # Several reports can point at the same item.
-        items = {(report.target_type, report.target_id): report for report in queryset}
+        items = {
+            (report.target_type, report.target_id): report
+            for report in queryset.exclude(target_type=ReportTargetType.USER)
+        }
+        if queryset.filter(target_type=ReportTargetType.USER).exists():
+            self.message_user(
+                request,
+                "Skipped reports about a user: ban them or mark the report resolved.",
+                messages.WARNING,
+            )
         removed = sum(remove_reported_content(report) for report in items.values())
         if removed:
             self.message_user(request, f"Removed {removed} item(s).", messages.SUCCESS)

@@ -13,15 +13,17 @@ from apps.moderation.models import (
     ReportReason,
     ReportStatus,
     ReportTargetType,
+    UserBlock,
 )
 from apps.notifications.tasks import notify_review_result
-from apps.providers.models import TutorDetail, TutorStatus
+from apps.providers.models import ProviderFollow, TutorDetail, TutorStatus
+from apps.reviews.models import Review, TutorReview
 from apps.reviews.tasks import send_review_report_email
-from apps.users.models import UserRole
+from apps.users.models import CustomUser, UserRole
 
 logger = logging.getLogger(__name__)
 
-ReportTarget = Listing | Event | TutorDetail
+ReportTarget = Listing | Event | TutorDetail | CustomUser
 
 REMOVAL_COMMENT = (
     "It was removed after a user report because it breaks our content rules. "
@@ -54,21 +56,24 @@ def get_public_target(target_type: str, target_id: str) -> ReportTarget | None:
 
 
 def submit_report(
-    *, reporter, target_type: str, target: ReportTarget, reason: str
+    *, reporter, target_type: str, target: ReportTarget, reason: str, context: str = ""
 ) -> tuple[ContentReport, bool, bool]:
     """
     Store a report and return (report, created, needs_alert).
 
     One report per (target, reporter): a repeat updates the reason. Staff are
     alerted for new reports, and when a repeat reopens a resolved one or changes the
-    reason to BLOCKED_USER.
+    reason to BLOCKED_USER. `context` is extra text stored with the content.
     """
     owner, snapshot = _describe(target)
+    if context:
+        snapshot = f"{snapshot}\n\n{context}"
+    target_id = target.uuid if isinstance(target, CustomUser) else target.pk
     with transaction.atomic():
         report, created = ContentReport.objects.select_for_update().get_or_create(
             target_type=target_type,
             # The canonical pk, so differently formatted UUIDs can't duplicate.
-            target_id=str(target.pk),
+            target_id=str(target_id),
             reporter=reporter,
             defaults={"reason": reason, "owner": owner, "content_snapshot": snapshot},
         )
@@ -87,6 +92,8 @@ def submit_report(
 
 def admin_path(target: ReportTarget) -> str:
     """Admin page for the target. Events have none, so use their listing's."""
+    if isinstance(target, CustomUser):
+        return reverse("admin:users_customuser_change", args=[target.pk])
     if isinstance(target, TutorDetail):
         return reverse("admin:providers_tutordetail_change", args=[target.pk])
     listing_id = target.listing_id if isinstance(target, Event) else target.pk
@@ -99,9 +106,15 @@ def reports_path(report: ContentReport) -> str:
     return f"{reverse('admin:moderation_contentreport_changelist')}?{query}"
 
 
-def _describe(target: ReportTarget) -> tuple:
+def _describe(target: ReportTarget | Review | TutorReview) -> tuple:
     """Return (owner, text) of the content, one "Label: value" line per field."""
-    if isinstance(target, TutorDetail):
+    if isinstance(target, CustomUser):
+        owner = target
+        content = {"Name": target.full_name}
+    elif isinstance(target, Review | TutorReview):
+        owner = target.author
+        content = {"Rating": target.rating, "Text": target.text}
+    elif isinstance(target, TutorDetail):
         owner = target.user
         content = {
             "Name": target.user.full_name,
@@ -156,6 +169,8 @@ def notify_staff_of_content_report(
 
 def get_target(report: ContentReport) -> ReportTarget | None:
     """Return the reported item, public or not, or None if it was deleted."""
+    if report.target_type == ReportTargetType.USER:
+        return CustomUser.objects.filter(uuid=report.target_id).first()
     model = {
         ReportTargetType.LISTING: Listing,
         ReportTargetType.EVENT: Event,
@@ -197,3 +212,52 @@ def remove_reported_content(report: ContentReport) -> bool:
     ).update(status=ReportStatus.RESOLVED)
     logger.info("Moderated %s %s.", report.target_type, report.target_id)
     return removed
+
+
+def _block_context(blocked, target_type: str, target_id: str) -> str:
+    """
+    Describe the content someone was blocked from, for moderators.
+
+    Returns "" if it is gone or isn't the blocked user's: a block must never fail
+    because of its context.
+    """
+    target: ReportTarget | Review | TutorReview | None
+    reviews = {"review": Review, "tutor_review": TutorReview}
+    if target_type in reviews:
+        try:
+            target = reviews[target_type].objects.filter(pk=target_id).first()
+        except ValueError, ValidationError:
+            target = None
+    else:
+        target = get_public_target(target_type, target_id)
+    if target is None:
+        return ""
+    owner, text = _describe(target)
+    if owner != blocked:
+        return ""
+    label = target_type.replace("_", " ").capitalize()
+    return f"Blocked from: {label} ({target.pk})\n{text}"
+
+
+@transaction.atomic
+def block_user(
+    *, blocker, blocked, target_type: str = "", target_id: str = ""
+) -> tuple[UserBlock, ContentReport | None]:
+    """
+    Block a user. Returns the block and, if staff should be alerted, the report.
+
+    Also unfollows them, so their new events stop sending notifications.
+    """
+    block, created = UserBlock.objects.get_or_create(blocker=blocker, blocked=blocked)
+    if not created:
+        return block, None
+    ProviderFollow.objects.filter(client=blocker, provider=blocked).delete()
+    report, _created, needs_alert = submit_report(
+        reporter=blocker,
+        target_type=ReportTargetType.USER,
+        target=blocked,
+        reason=ReportReason.BLOCKED_USER,
+        context=_block_context(blocked, target_type, target_id),
+    )
+    logger.info("User %s blocked user %s.", blocker.pk, blocked.pk)
+    return block, report if needs_alert else None
