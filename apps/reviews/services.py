@@ -21,10 +21,10 @@ Engagement gate vs spec:
     are admin-curated directory entries with no transactional flow.
 """
 
-from django.db import transaction
 from django.db.models import Avg, Count
 
 from apps.catalog.models import ListingCategory
+from apps.moderation.alerts import alert_staff
 
 
 def can_review(user, listing) -> bool:
@@ -131,8 +131,6 @@ def visible_reviews(qs):
 
 def notify_staff_of_report(report, admin_url: str) -> None:
     """Email staff about a new review report (after the transaction commits)."""
-    from apps.reviews.tasks import send_review_report_email
-
     review = report.review
     if hasattr(review, "listing"):
         target = f"Listing: {review.listing.title}"
@@ -150,4 +148,4 @@ def notify_staff_of_report(report, admin_url: str) -> None:
         f"Total reports on this review: {review.reports.count()}\n"
         f"Moderate: {admin_url}\n"
     )
-    transaction.on_commit(lambda: send_review_report_email.delay(subject, body))
+    alert_staff(subject, body)

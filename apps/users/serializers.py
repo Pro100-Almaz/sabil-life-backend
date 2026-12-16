@@ -7,6 +7,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
+from apps.moderation.validators import clean_name
 from apps.users.models import CustomUser
 from apps.users.otp import CODE_LENGTH
 from apps.users.utils import get_errors
@@ -114,7 +115,9 @@ class PersonalInformationRequestSerializer(serializers.Serializer):
         style={"input_type": "password"},
     )
     new_email = serializers.EmailField(required=False, allow_blank=True, default="")
-    new_name = serializers.CharField(required=False, allow_blank=True, default="")
+    new_name = serializers.CharField(
+        required=False, allow_blank=True, default="", validators=[clean_name]
+    )
 
     def validate_old_password(self, value: str) -> str:
         user = self.context["request"].user
@@ -193,7 +196,9 @@ class RegistrationRequestSerializer(serializers.ModelSerializer):
         min_length=MIN_PASSWORD_LENGTH,
         style={"input_type": "password"},
     )
-    full_name = serializers.CharField(required=False, allow_blank=True, default="")
+    full_name = serializers.CharField(
+        required=False, allow_blank=True, default="", validators=[clean_name]
+    )
     phone = serializers.CharField(required=False, allow_blank=True, default="")
 
     class Meta:

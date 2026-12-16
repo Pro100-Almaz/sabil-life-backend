@@ -6,6 +6,8 @@ from django.utils.translation import gettext as _
 from apps.catalog.models import Event, Listing, ListingStatus
 from apps.core.tasks import BaseTaskWithRetry
 from apps.inquiries.models import Inquiry, InquiryStatus
+from apps.moderation.blocks import has_blocked
+from apps.moderation.models import UserBlock
 from apps.notifications.models import Notification, NotificationType
 from apps.notifications.services import notify_user, send_push_to_user
 from apps.providers.models import (
@@ -25,12 +27,17 @@ def notify_provider_event(self, event_id: str, provider_id: int) -> None:
     if event is None:
         logger.info("Event %s no longer exists; skipping", event_id)
         return
-    follows = ProviderFollow.objects.filter(
-        provider_id=provider_id,
-        created_at__lte=event.published_at,
-        client__is_active=True,
-        client__deleted_at__isnull=True,
-    ).select_related("client", "provider")
+    blockers = UserBlock.objects.filter(blocked_id=provider_id).values("blocker")
+    follows = (
+        ProviderFollow.objects.filter(
+            provider_id=provider_id,
+            created_at__lte=event.published_at,
+            client__is_active=True,
+            client__deleted_at__isnull=True,
+        )
+        .exclude(client__in=blockers)
+        .select_related("client", "provider")
+    )
     data = {
         "event_id": str(event.pk),
         "listing_id": str(event.listing_id),
@@ -125,6 +132,10 @@ def notify_inquiry_result(self, inquiryId: str) -> None:
         body = _("Client has cancelled their inquiry")
         user = inquiry.tutor.user
     else:
+        return
+
+    # Tutors don't see inquiries from families they blocked.
+    if user == inquiry.tutor.user and has_blocked(user, inquiry.family):
         return
 
     notify_user(

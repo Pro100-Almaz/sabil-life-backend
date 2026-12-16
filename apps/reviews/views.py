@@ -10,15 +10,19 @@ Endpoints:
 
 import logging
 
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, status
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from apps.catalog.models import Listing, ListingStatus
+from apps.catalog.models import Listing
+from apps.moderation.blocks import exclude_blocked
+from apps.moderation.models import ReportReason
 from apps.providers.models import TutorDetail
 from apps.reviews.models import Review, ReviewReport, TutorReview, TutorReviewReport
 from apps.reviews.permissions import IsFamily
@@ -60,10 +64,15 @@ class ListingReviewsView(APIView):
 
     @extend_schema(**LISTING_REVIEWS_LIST_SCHEMA)
     def get(self, request, listing_id, version=None):
-        listing = get_object_or_404(Listing, pk=listing_id, status=ListingStatus.ACTIVE)
-        qs = visible_reviews(listing.reviews.select_related("author")).order_by(
-            "-created_at"
+        listing = get_object_or_404(
+            exclude_blocked(Listing.objects.public(), request.user, "owner"),
+            pk=listing_id,
         )
+        qs = exclude_blocked(
+            visible_reviews(listing.reviews.select_related("author")),
+            request.user,
+            "author",
+        ).order_by("-created_at")
 
         # Manual pagination using DRF's default paginator
         paginator = self._get_paginator()
@@ -84,7 +93,10 @@ class ListingReviewsView(APIView):
 
     @extend_schema(**LISTING_REVIEWS_CREATE_SCHEMA)
     def post(self, request, listing_id, version=None):
-        listing = get_object_or_404(Listing, pk=listing_id, status=ListingStatus.ACTIVE)
+        listing = get_object_or_404(
+            exclude_blocked(Listing.objects.public(), request.user, "owner"),
+            pk=listing_id,
+        )
 
         serializer = ReviewCreateSerializer(
             data=request.data,
@@ -131,10 +143,15 @@ class TutorReviewsView(APIView):
 
     @extend_schema(**TUTOR_REVIEWS_LIST_SCHEMA)
     def get(self, request, tutor_id, version=None):
-        tutor = get_object_or_404(TutorDetail, pk=tutor_id, deleted_at__isnull=True)
-        qs = visible_reviews(tutor.tutor_reviews.select_related("author")).order_by(
-            "-created_at"
+        tutor = get_object_or_404(
+            exclude_blocked(TutorDetail.objects.public(), request.user, "user"),
+            pk=tutor_id,
         )
+        qs = exclude_blocked(
+            visible_reviews(tutor.tutor_reviews.select_related("author")),
+            request.user,
+            "author",
+        ).order_by("-created_at")
 
         paginator = PageNumberPagination()
         paginator.page_size = 20
@@ -148,7 +165,10 @@ class TutorReviewsView(APIView):
 
     @extend_schema(**TUTOR_REVIEWS_CREATE_SCHEMA)
     def post(self, request, tutor_id, version=None):
-        tutor = get_object_or_404(TutorDetail, pk=tutor_id, deleted_at__isnull=True)
+        tutor = get_object_or_404(
+            exclude_blocked(TutorDetail.objects.public(), request.user, "user"),
+            pk=tutor_id,
+        )
 
         serializer = TutorReviewCreateSerializer(
             data=request.data,
@@ -261,25 +281,33 @@ class ReviewDetailView(APIView):
 class _BaseReportView(APIView):
     """
     POST {"reason": "<key>"} — report a review. One report per (review, reporter);
-    a repeat report updates the stored reason. New reports email the staff.
+    a repeat report updates the stored reason. Staff are emailed about new reports
+    and the first time a repeat changes the reason to "blocked_user".
     """
 
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "report"
     review_model: type[Review] | type[TutorReview]
     report_model: type[ReviewReport] | type[TutorReviewReport]
 
+    @transaction.atomic
     def post(self, request, review_id, version=None):
         review = get_object_or_404(self.review_model, pk=review_id)
-        reason = str(request.data.get("reason") or "")[:32]
-        report, created = self.report_model.objects.get_or_create(
+        # Collapse whitespace: a line break would make the email subject invalid.
+        reason = " ".join(str(request.data.get("reason") or "").split())[:32]
+        is_block = reason == ReportReason.BLOCKED_USER
+        report, created = self.report_model.objects.select_for_update().get_or_create(
             review=review,
             reporter=request.user,
-            defaults={"reason": reason},
+            defaults={"reason": reason, "block_alerted": is_block},
         )
-        if not created and reason and report.reason != reason:
+        first_block = is_block and not report.block_alerted
+        if not created and reason and (report.reason != reason or first_block):
             report.reason = reason
-            report.save(update_fields=["reason"])
-        if created:
+            report.block_alerted = report.block_alerted or is_block
+            report.save(update_fields=["reason", "block_alerted"])
+        if created or first_block:
             admin_url = request.build_absolute_uri(
                 reverse(
                     f"admin:reviews_{review._meta.model_name}_change",

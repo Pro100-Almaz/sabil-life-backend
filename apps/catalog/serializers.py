@@ -19,6 +19,8 @@ from apps.catalog.models import (
     ListingTag,
     ListingTagGroup,
 )
+from apps.moderation.blocks import exclude_blocked
+from apps.moderation.validators import clean_text_kwargs
 from apps.providers.models import TutorDetail, TutorSubject
 
 
@@ -38,6 +40,7 @@ class ListingContactSerializer(serializers.ModelSerializer):
         model = ListingContact
         fields = ["id", "contact_type", "value", "label", "position"]
         read_only_fields = ["id"]
+        extra_kwargs = clean_text_kwargs("label")
 
     def validate(self, attrs):
         contact_type = attrs.get("contact_type")
@@ -173,6 +176,7 @@ class EventSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "listing", "published_at", "updated_at"]
+        extra_kwargs = clean_text_kwargs("title", "description", "location")
 
     def validate(self, attrs):
         starts_at = attrs.get("starts_at", getattr(self.instance, "starts_at", None))
@@ -245,12 +249,13 @@ class ListingDetailSerializer(ListingCardSerializer):
         from apps.reviews.serializers import ReviewListSerializer
         from apps.reviews.services import visible_reviews
 
-        return ReviewListSerializer(
-            visible_reviews(obj.reviews.select_related("author")).order_by("-created_at")[
-                :10
-            ],
-            many=True,
-        ).data
+        request = self.context.get("request")
+        reviews = exclude_blocked(
+            visible_reviews(obj.reviews.select_related("author")),
+            request.user if request else None,
+            "author",
+        )
+        return ReviewListSerializer(reviews.order_by("-created_at")[:10], many=True).data
 
 
 class CategoryCountSerializer(serializers.Serializer):
@@ -267,6 +272,7 @@ class TutorSubjectSerializer(serializers.ModelSerializer):
 
 
 class TutorCardSerializer(serializers.ModelSerializer):
+    user_id = serializers.UUIDField(source="user.uuid", read_only=True)
     full_name = serializers.CharField(source="user.full_name", read_only=True)
     avatar_url = serializers.SerializerMethodField()
 
@@ -274,6 +280,7 @@ class TutorCardSerializer(serializers.ModelSerializer):
         model = TutorDetail
         fields = [
             "id",
+            "user_id",
             "full_name",
             "avatar_url",
             "affiliation_listing_id",
@@ -319,6 +326,9 @@ class ListingClientSerializer(serializers.ModelSerializer):
 
         if listing.owner == user:
             raise serializers.ValidationError("You cannot request your own listing.")
+
+        if listing.owner and listing.owner.is_banned:
+            raise serializers.ValidationError("This listing is no longer available.")
 
         if ListingClient.objects.filter(user=user, listing=listing).exists():
             raise serializers.ValidationError("You have already requested this listing.")

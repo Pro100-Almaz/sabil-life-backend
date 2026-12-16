@@ -41,6 +41,7 @@ from apps.inquiries.serializers import (
     InquiryStatusUpdateSerializer,
     TutorInquirySerializer,
 )
+from apps.moderation.blocks import exclude_blocked
 from apps.providers.models import TutorDetail
 from apps.users.permissions import IsTutor
 
@@ -177,9 +178,11 @@ class TutorInquiryViewSet(
     http_method_names = ["get", "patch", "head", "options"]
 
     def get_queryset(self):
-        qs = Inquiry.objects.filter(tutor__user=self.request.user).select_related(
-            "family", "tutor", "tutor__user"
-        )
+        qs = exclude_blocked(
+            Inquiry.objects.filter(tutor__user=self.request.user),
+            self.request.user,
+            "family",
+        ).select_related("family", "tutor", "tutor__user")
         status_filter = self.request.query_params.get("status")
         if status_filter:
             qs = qs.filter(status=status_filter.upper())

@@ -30,6 +30,7 @@ from apps.providers.models import (
     ProviderVerification,
     StatusChoices,
     TutorDetail,
+    TutorStatus,
 )
 from apps.providers.permissions import IsListingOwner
 from apps.providers.schema import (
@@ -40,6 +41,7 @@ from apps.providers.schema import (
     PROVIDER_LISTING_UPDATE_SCHEMA,
 )
 from apps.providers.serializers import (
+    PROFILE_REMOVED_MESSAGE,
     AvatarImageSerializer,
     ListingOwnershipRequestCreateSerializer,
     ListingOwnershipRequestSerializer,
@@ -198,9 +200,13 @@ class TutorDetailView(generics.CreateAPIView, generics.RetrieveUpdateAPIView):
             self._sync_verification(StatusChoices.UPDATED)
 
     def create(self, request, *args, **kwargs):
-        if TutorDetail.objects.filter(
-            user=request.user, deleted_at__isnull=True
-        ).exists():
+        detail = TutorDetail.objects.filter(user=request.user).first()
+        if detail is not None and detail.deleted_at and detail.is_removed:
+            return Response(
+                {"detail": PROFILE_REMOVED_MESSAGE},
+                status=rest_framework.status.HTTP_400_BAD_REQUEST,
+            )
+        if detail is not None and detail.deleted_at is None:
             return Response(
                 {"detail": "Tutor detail already exists. Use PATCH to update."},
                 status=rest_framework.status.HTTP_409_CONFLICT,
@@ -209,9 +215,17 @@ class TutorDetailView(generics.CreateAPIView, generics.RetrieveUpdateAPIView):
 
     def delete(self, request, *args, **kwargs):
         detail = self.get_object()
+        detail.removed_by_moderators = detail.is_removed
         detail.deleted_at = timezone.now()
-        detail.status = "DELETED"
-        detail.save(update_fields=["deleted_at", "status", "updated_at"])
+        detail.status = TutorStatus.DELETED
+        detail.save(
+            update_fields=[
+                "removed_by_moderators",
+                "deleted_at",
+                "status",
+                "updated_at",
+            ]
+        )
 
         user = request.user
         tutor_role = Role.objects.filter(name=UserRole.TUTOR).first()
@@ -501,6 +515,15 @@ class VerifyProviderView(generics.ListAPIView):
                 {"detail": "An approved verification cannot be cancelled."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        if provider_type == ProviderChoices.TUTOR:
+            # Deleting the row would let the tutor create a fresh, public profile.
+            detail = TutorDetail.objects.filter(user=request.user).first()
+            if detail is not None and detail.is_removed:
+                return Response(
+                    {"detail": PROFILE_REMOVED_MESSAGE},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         if verification.status != StatusChoices.CANCELLED:
             verification.delete()

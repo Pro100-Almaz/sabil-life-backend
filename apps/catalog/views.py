@@ -16,7 +16,6 @@ from apps.catalog.models import (
     ListingCategory,
     ListingClient,
     ListingClientStatus,
-    ListingStatus,
     ListingTag,
     ListingTagGroup,
 )
@@ -42,8 +41,8 @@ from apps.catalog.services import (
     draft_expired_one_time_masterclasses,
     get_driving_distance_km,
 )
-from apps.providers.models import TutorDetail, TutorStatus, TutorSubject
-from apps.users.enums import UserRole
+from apps.moderation.blocks import exclude_blocked
+from apps.providers.models import TutorDetail, TutorSubject
 from apps.users.permissions import IsFamily, IsMasterclass
 
 logger = logging.getLogger(__name__)
@@ -67,10 +66,10 @@ class ListingViewSet(viewsets.ReadOnlyModelViewSet):
     list:   GET /api/v1/listings/
     detail: GET /api/v1/listings/{id}/
 
-    Only ACTIVE listings are returned.  Distance annotation (haversine) is
-    added when the caller supplies valid lat + lng query params.  Sort order
-    is controlled by the ?sort= param; the default Meta ordering applies when
-    sort is absent or unrecognised.
+    Only public listings are returned (ACTIVE, owner not banned).  Distance
+    annotation (haversine) is added when the caller supplies valid lat + lng
+    query params.  Sort order is controlled by the ?sort= param; the default
+    Meta ordering applies when sort is absent or unrecognised.
     """
 
     permission_classes = [permissions.AllowAny]
@@ -109,7 +108,7 @@ class ListingViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self) -> QuerySet:
         qs = (
-            Listing.objects.filter(status=ListingStatus.ACTIVE)
+            exclude_blocked(Listing.objects.public(), self.request.user, "owner")
             .prefetch_related("images")
             .prefetch_related("tags")
         )
@@ -189,7 +188,7 @@ def categories_view(request: Request) -> Response:
     """
     # Aggregate counts for ACTIVE listings only
     counts: dict[str, int] = dict(
-        Listing.objects.filter(status=ListingStatus.ACTIVE)
+        exclude_blocked(Listing.objects.public(), request.user, "owner")
         .values_list("category")
         .annotate(cnt=Count("id"))
         .values_list("category", "cnt")
@@ -247,20 +246,15 @@ class TutorListViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = (
-            TutorDetail.objects.select_related("user")
+            TutorDetail.objects.public()
+            .select_related("user")
             .select_related("avatar")
-            .filter(
-                user__roles__name=UserRole.TUTOR,
-                user__is_active=True,
-                deleted_at__isnull=True,
-                status=TutorStatus.ACTIVE,
-            )
             .order_by("-rating", "-review_count")
         )
         if self.request.user.is_authenticated:
             qs = qs.exclude(user=self.request.user)
 
-        return qs
+        return exclude_blocked(qs, self.request.user, "user")
 
 
 @api_view(["GET"])
@@ -376,20 +370,22 @@ class ListingOwnerViewSet(
 
 
 class EventViewSet(viewsets.ReadOnlyModelViewSet):
-    """Public events, limited to events on ACTIVE listings.
+    """Public events, limited to events on public listings.
 
-    Events on draft/pending/rejected/expired listings are hidden, matching the
+    Events on draft/pending/rejected/expired listings, and on listings of banned
+    owners, are hidden, matching the
     public listing endpoints. The nested route 404s for unknown/non-public listings.
     """
 
     permission_classes = [permissions.AllowAny]
     serializer_class = EventSerializer
-    queryset = Event.objects.filter(listing__status=ListingStatus.ACTIVE)
+    queryset = Event.objects.all()  # narrowed to public listings below
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        listings = exclude_blocked(Listing.objects.public(), self.request.user, "owner")
+        qs = super().get_queryset().filter(listing__in=listings)
         listing_id = self.kwargs.get("listing_id")
         if listing_id is not None:
-            get_object_or_404(Listing, id=listing_id, status=ListingStatus.ACTIVE)
+            get_object_or_404(listings, id=listing_id)
             qs = qs.filter(listing_id=listing_id)
         return qs

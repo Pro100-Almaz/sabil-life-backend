@@ -651,6 +651,83 @@ The `/core/fire-task/` endpoint exists for backend Celery testing — do not cal
 
 ---
 
+### 4.9 Content reports (`apps/moderation`)
+
+| Method | Path               | Auth   | Effect                                      |
+| ------ | ------------------ | ------ | ------------------------------------------- |
+| POST   | `/api/v1/reports/` | bearer | Report a listing, an event or a tutor profile |
+
+Reviews are not reported here. They keep `POST /api/v1/reviews/{id}/report/` and `POST /api/v1/tutor-reviews/{id}/report/`.
+
+Request:
+```json
+{"target_type": "listing", "target_id": "uuid", "reason": "spam"}
+```
+
+| Field         | Values                                                                                          |
+| ------------- | ----------------------------------------------------------------------------------------------- |
+| `target_type` | `listing`, `event`, `tutor_profile`                                                             |
+| `target_id`   | UUID for listings and events; the integer `id` from `/tutors/` for tutor profiles (number or string) |
+| `reason`      | `spam`, `offensive`, `harassment`, `sexual`, `falseInfo`, `other`, `blocked_user`                 |
+
+All three fields are required. Any signed-in role may report.
+
+| Status | Meaning                                                                        |
+| ------ | ------------------------------------------------------------------------------ |
+| `201`  | New report: `{"detail": "Content reported."}`                                  |
+| `200`  | This user already reported the item; the reason was updated. Treat as success   |
+| `400`  | Missing or unknown value, as field errors: `{"reason": ["..."]}`               |
+| `401`  | Not signed in                                                                  |
+| `404`  | The item does not exist or is no longer public                                 |
+| `429`  | More than 30 reports (content and reviews together) in an hour                  |
+
+Staff are emailed about each new report, and again the first time the same user changes the reason to `blocked_user`.
+
+#### Blocking users
+
+| Method | Path                        | Auth   | Effect                                           |
+| ------ | --------------------------- | ------ | ------------------------------------------------ |
+| GET    | `/api/v1/blocks/`           | bearer | Blocked users, paginated, most recent first      |
+| POST   | `/api/v1/blocks/`           | bearer | Block a user: `201`, or `200` if already blocked |
+| DELETE | `/api/v1/blocks/{user_id}/` | bearer | Unblock: always `204`                            |
+
+```json
+{"user_id": "uuid", "target_type": "listing", "target_id": "uuid"}
+```
+
+- `user_id` is `owner_id` on listing detail, `user_id` on tutors, or `author_id` on reviews. Listings with `owner_id: null` cannot be blocked, only reported.
+- `target_type` and `target_id` are optional but please send them: they show moderators what the user was looking at. Types are `listing`, `event`, `tutor_profile`, `review` and `tutor_review`.
+- `GET` rows and the `POST` response look like `{"user_id": "uuid", "name": "Aisha", "created_at": "..."}`.
+- Errors: `400` when blocking yourself, `404` for an unknown user, `429` after 30 blocks in an hour.
+
+A block hides that user's listings, events, tutor profile and reviews from the caller: lists and category counts skip them, and detail URLs return `404`. It also unfollows them, and unblocking does not restore the follow. Following someone you blocked returns `404`. New inquiries are refused while either side has blocked the other: `400` with `{"detail": "This tutor is no longer available."}`. A tutor no longer sees inquiries from a family they blocked. The server alerts moderators, so **do not** also send a `blocked_user` report.
+
+Filtering depends on the bearer token. A request sent without one still returns blocked users' content, so send the token on catalog, event and review requests whenever the user is signed in. After blocking or unblocking, reload any cached lists.
+
+#### Offensive-language filter
+
+`highlights` must be a list of strings; anything else returns `400` under `highlights`.
+
+Text that other people can see is checked when it is saved. A rejected field returns `400` under its own name; show the message next to that field:
+```json
+{"description": ["This text contains language that isn't allowed."]}
+```
+
+| Where             | Fields checked                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------- |
+| Listings          | `title`, `subtitle`, `description`, `highlights`, `neighborhood`, and each contact's `label` (nested under `contacts`) |
+| Events            | `title`, `description`, `location`                                                          |
+| Tutor profile     | `display_name`, `bio`, `credentials`, `subjects`, `availability`, `city`                    |
+| Ownership request | `message`                                                                                   |
+| Account           | `full_name` (register), `new_name` (edit profile)                                           |
+| Reviews           | `text`                                                                                      |
+
+When moderators remove an item it stops being public: listings become `REJECTED` (the owner gets the usual "listing rejected" notification), events are deleted, and tutor profiles become `DELETED`. A tutor whose profile was removed gets `400` with a `status` error when trying to change its status, and `400` with `{"detail": "..."}` when trying to cancel the tutor verification or create a new profile.
+
+Banning a user also hides all their listings, events and tutor profile from every public endpoint: lists and category counts skip them, and detail, review and report URLs return `404`. Everything returns if the ban is lifted.
+
+---
+
 ## 5. Billing gate — Phase 6
 
 The mobile client should treat **billing as not built yet**. The current production behavior with `BILLING_GATE_ENABLED=False`:

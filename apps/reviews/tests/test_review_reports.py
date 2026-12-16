@@ -191,6 +191,35 @@ class TestReportReasonAndAlert:
         ):
             assert expected in message.body
 
+    def test_blocking_after_reporting_emails_staff_again_once(
+        self, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            for reason in ("spam", "blocked_user", "blocked_user"):
+                self.client.post(self.url, {"reason": reason}, format="json")
+
+        assert [m.subject.rsplit(": ")[-1] for m in mail.outbox] == [
+            "spam",
+            "blocked_user",
+        ]
+
+    def test_switching_reasons_does_not_flood_staff(
+        self, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            for reason in ("spam", "blocked_user") * 3:
+                self.client.post(self.url, {"reason": reason}, format="json")
+
+        assert len(mail.outbox) == 2
+
+    def test_line_break_in_reason_does_not_lose_the_alert(
+        self, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            self.client.post(self.url, {"reason": "spam\nand more"}, format="json")
+
+        assert mail.outbox[0].subject.endswith("spam and more")
+
     def test_tutor_review_report_saves_reason_and_alerts(
         self, django_capture_on_commit_callbacks
     ):

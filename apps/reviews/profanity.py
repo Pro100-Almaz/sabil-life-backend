@@ -1,5 +1,5 @@
 """
-Offensive-language check for review text (App Store Guideline 1.2).
+Offensive-language check for user-written text (App Store Guideline 1.2).
 
 Matches whole words (EN exact set), word stems (EN prefixes), and Russian mat
 roots with their common verb prefixes (за-, вы-, по-, на-, о- ...), so
@@ -65,6 +65,11 @@ _EN_EXACT = frozenset(
     }
 )
 
+# Listed above, but also real given names or surnames.
+_NAMES = frozenset(
+    {"dick", "dicks", "cock", "cocks", "hui", "huy", "sik", "suki", "kotak"}
+)
+
 _STEMS = re.compile(
     r"^(?:"
     # English
@@ -79,11 +84,25 @@ _STEMS = re.compile(
     r")"
 )
 
+# Stems that also start real names (Shital, Slutsky, Мудассир, Ебру, Ебенезер). In a
+# name they only count as one of the whole words below.
+_NAME_LIKE_STEMS = re.compile(r"shit|slut|ebat|ebal|муда|муди|еб")
+_OFFENSIVE_IN_NAMES = re.compile(
+    r"shit(?:s|ty|ter|ters|head|heads|hole|holes|face|bag)?|slut(?:s|ty)?|ebat|ebal"
+    r"|муда(?:к|ч)\w*|муди(?:ла|ло|лы)"
+    r"|еб|еб(?:а|л)\w*|ебу|ебу(?:н|ч|т)\w*|еби(?:сь|те|тесь)"
+)
+
 _WORD = re.compile(r"\w+")
 
 
-def contains_profanity(text: str) -> bool:
+def contains_profanity(text: str, *, is_name: bool = False) -> bool:
     for word in _WORD.findall(text.lower().replace("ё", "е")):
+        if is_name:
+            if word in _NAMES:
+                continue
+            if _NAME_LIKE_STEMS.match(word) and not _OFFENSIVE_IN_NAMES.fullmatch(word):
+                continue
         if word in _EN_EXACT or _STEMS.match(word):
             return True
     return False

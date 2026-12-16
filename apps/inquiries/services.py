@@ -8,6 +8,7 @@ that views stay thin and the transitions are easy to unit-test in isolation.
 from django.conf import settings
 
 from apps.inquiries.models import Inquiry, InquiryStatus
+from apps.moderation.blocks import has_blocked
 from apps.notifications.tasks import notify_inquiry_result
 from apps.providers.models import TutorDetail, TutorStatus
 
@@ -47,6 +48,7 @@ def create_inquiry(family, tutor: TutorDetail, message: str) -> Inquiry:
 
     Validates:
     - tutor profile is public and accepting inquiries.
+    - neither side has blocked the other.
 
     No duplicate-prevention: families may re-inquire after a DECLINED or
     CANCELLED inquiry.
@@ -55,6 +57,9 @@ def create_inquiry(family, tutor: TutorDetail, message: str) -> Inquiry:
         tutor.deleted_at is not None
         or tutor.status != TutorStatus.ACTIVE
         or not tutor.user.is_active
+        # Same message as above: never tell a family that the tutor blocked them.
+        or has_blocked(tutor.user, family)
+        or has_blocked(family, tutor.user)
     ):
         raise ValueError("This tutor is no longer available.")
 
